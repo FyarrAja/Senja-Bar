@@ -12,13 +12,25 @@ const nativePanelRadius = 24
 // The material uses its own non-layered blur host. Applying accent blur to
 // the UpdateLayeredWindow control surface turns its alpha into black on some
 // Windows builds. The foreground keeps its antialiased alpha and hit testing.
-type nativeLiveBackdrop struct{ hwnd uintptr }
+type nativeLiveBackdrop struct {
+	hwnd                  uintptr
+	x, y, width, height   int32
+	visible, synchronized bool
+	dark                  bool
+}
 
 func (b *nativeLiveBackdrop) close() {
 	if b.hwnd != 0 {
 		destroyWindow.Call(b.hwnd)
-		b.hwnd = 0
 	}
+	*b = nativeLiveBackdrop{}
+}
+func (b *nativeLiveBackdrop) needsSync(p point, width, height int32, visible bool) bool {
+	return !b.synchronized || b.x != p.x || b.y != p.y || b.width != width || b.height != height || b.visible != visible
+}
+func (b *nativeLiveBackdrop) rememberSync(p point, width, height int32, visible bool) {
+	b.x, b.y, b.width, b.height = p.x, p.y, width, height
+	b.visible, b.synchronized = visible, true
 }
 func nativeBackdropProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 	switch message {
@@ -55,7 +67,13 @@ func (n *nativeGlassPanel) prepareSoftBackdrop() {
 	// System Acrylic supplies an opaque inactive fallback. Use accent blur on
 	// this separate host instead, and clip it to the foreground's larger radius.
 	dwm := syscall.NewLazyDLL("dwmapi.dll")
-	corner, material, border, dark := uint32(1), uint32(1), uint32(0xfffffffe), uint32(1)
+	t := n.tokens()
+	dark := uint32(0)
+	if t.dark {
+		dark = 1
+	}
+	n.backdrop.dark = t.dark
+	corner, material, border := uint32(1), uint32(1), uint32(0xfffffffe)
 	for _, attr := range []struct {
 		id    uint32
 		value *uint32
@@ -68,12 +86,8 @@ func (n *nativeGlassPanel) prepareSoftBackdrop() {
 	}
 	margins := [4]int32{-1, -1, -1, -1}
 	dwm.NewProc("DwmExtendFrameIntoClientArea").Call(hwnd, uintptr(unsafe.Pointer(&margins)))
-	// An explicit low-alpha tint keeps the live acrylic translucent instead
-	// of using the system backdrop's opaque inactive material.
-	policy := accentPolicy{state: 4, flags: 2, gradient: 0x241c1c1c}
-	if n.light {
-		policy.gradient = 0x24ffffff
-	}
+	// Translucent Acrylic tint lets the real desktop blur breathe through Fluent surfaces.
+	policy := accentPolicy{state: 4, flags: 2, gradient: t.backdropTint}
 	data := compositionAttributeData{attribute: 19, data: uintptr(unsafe.Pointer(&policy)), dataSize: unsafe.Sizeof(policy)}
 	if ok, _, _ := setWindowComposition.Call(hwnd, uintptr(unsafe.Pointer(&data))); ok == 0 {
 		n.backdrop.close()
@@ -96,10 +110,24 @@ func (n *nativeGlassPanel) syncSoftBackdrop(p point) {
 	if n.backdrop.hwnd == 0 {
 		return
 	}
-	if n.closing || n.alpha < 250 {
+	t := n.tokens()
+	if n.backdrop.dark != t.dark {
+		n.backdrop.dark = t.dark
+		policy := accentPolicy{state: 4, flags: 2, gradient: t.backdropTint}
+		data := compositionAttributeData{attribute: 19, data: uintptr(unsafe.Pointer(&policy)), dataSize: unsafe.Sizeof(policy)}
+		setWindowComposition.Call(n.backdrop.hwnd, uintptr(unsafe.Pointer(&data)))
+	}
+	visible := !n.closing && n.alpha >= 250
+	if !n.backdrop.needsSync(p, n.w, n.h, visible) {
+		return
+	}
+	if !visible {
 		user32.NewProc("ShowWindow").Call(n.backdrop.hwnd, 0)
+		n.backdrop.rememberSync(p, n.w, n.h, false)
 		return
 	}
 	// Immediately behind the foreground, no activation and no independent move.
-	user32.NewProc("SetWindowPos").Call(n.backdrop.hwnd, n.hwnd, uintptr(p.x), uintptr(p.y), uintptr(n.w), uintptr(n.h), 0x0050)
+	if ok, _, _ := user32.NewProc("SetWindowPos").Call(n.backdrop.hwnd, n.hwnd, uintptr(p.x), uintptr(p.y), uintptr(n.w), uintptr(n.h), 0x0050); ok != 0 {
+		n.backdrop.rememberSync(p, n.w, n.h, true)
+	}
 }

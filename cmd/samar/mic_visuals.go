@@ -69,25 +69,26 @@ func micMeterFraction(level float64) float64 {
 	return max(0., min(1., (20*math.Log10(level/100)+54)/54))
 }
 func (n *nativeGlassPanel) drawMicMeter(x, y, width, height int, level float64, card uint32) {
-	const bars = 32
+	t := n.tokens()
+	const bars = 40
 	fraction := micMeterFraction(level) * bars
 	step := float32(width) / bars
 	for i := 0; i < bars; i++ {
 		h := float32(5) + float32(i)*float32(height-5)/(bars-1)
 		left := float32(x) + float32(i)*step
 		top := float32(y+height) - h
-		n.roundFloat(left, top, 4.5, h, 2, card, false, 1)
+		n.roundFloat(left, top, 6.0, h, 2.5, card, false, 1)
 		active := max(0., min(1., fraction-float64(i)))
 		if active > 0 {
-			color := uint32(0x007daeff)
-			if i >= 28 {
-				color = 0x00eac479
+			color := t.ok & 0x00ffffff
+			if i >= 30 {
+				color = t.gold & 0x00ffffff
 			}
-			if i >= 31 {
-				color = 0x00f38e96
+			if i >= 36 {
+				color = t.danger & 0x00ffffff
 			}
 			color |= uint32(active*255) << 24
-			n.roundFloat(left, top, 4.5, h, 2, color, false, 1)
+			n.roundFloat(left, top, 6.0, h, 2.5, color, false, 1)
 		}
 	}
 }

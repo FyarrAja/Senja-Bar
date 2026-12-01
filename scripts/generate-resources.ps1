@@ -11,9 +11,9 @@ try {
         $info.FixedFileInfo.$kind.Patch=[int]$parts[2]
         $info.StringFileInfo.$kind="$Version.0"
     }
-    $info | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath versioninfo.json -Encoding utf8
+    $json = $info | ConvertTo-Json -Depth 8
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path (Get-Location).Path 'versioninfo.json'), $json, $utf8NoBom)
     & $GoExe run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.5.0 -64 -o resource.syso
     if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed' }
 } finally { Pop-Location }
-
-

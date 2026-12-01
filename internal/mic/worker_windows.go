@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,7 +27,9 @@ type Config struct {
 	NoiseReduction       int
 	MonitorVolume        int
 	SmartVoice           bool
+	HeadsetAuto          bool
 	NeuralSuppression    bool
+	AIEngine             string
 	PreviewSample        bool
 	LiveMonitorRequested bool
 	Route                bool
@@ -35,12 +39,13 @@ type Status struct {
 	Active  bool
 	Level   int
 	Message string
+	Engine  string
 	Updated time.Time
 }
 
 func directory() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "Senja") }
 func Load() Config {
-	c := Config{Gate: -38, InputGain: 100, NoiseReduction: 65, MonitorVolume: 70, NeuralSuppression: true}
+	c := Config{Gate: -38, InputGain: 100, NoiseReduction: 72, MonitorVolume: 50, SmartVoice: true, NeuralSuppression: true, AIEngine: "auto", HeadsetAuto: true}
 	b, err := os.ReadFile(filepath.Join(directory(), "mic.json"))
 	if err == nil {
 		_ = json.Unmarshal(b, &c)
@@ -53,6 +58,9 @@ func Load() Config {
 	}
 	c.NoiseReduction = max(0, min(100, c.NoiseReduction))
 	c.MonitorVolume = max(0, min(100, c.MonitorVolume))
+	if c.AIEngine != "auto" && c.AIEngine != "deepfilter" && c.AIEngine != "rnnoise" {
+		c.AIEngine = "auto"
+	}
 	return c
 }
 func Save(c Config) error { return writeJSON("mic.json", c) }
@@ -68,23 +76,125 @@ func PrepareTest(c Config) Config {
 	return c
 }
 
-// ToggleLive owns both capture and playback; turning it off leaves no hidden
-// microphone test running in the worker.
+// ToggleLive owns both capture and playback; turning it off automatically
+// returns to virtual microphone routing when VB-CABLE is available.
 func ToggleLive(c Config, active bool) Config {
+	return toggleLive(c, active, AutoRouteAvailable())
+}
+
+func toggleLive(c Config, active, autoRoute bool) Config {
 	on := !(active && c.Monitor)
 	c.Enabled, c.Monitor, c.LiveMonitorRequested = on, on, on
-	c.Route, c.RouteRequested = false, false
 	c.PreviewSample = false
+	if autoRoute {
+		c.Enabled, c.Route, c.RouteRequested = true, true, true
+	} else {
+		c.Route, c.RouteRequested = false, false
+	}
 	if on {
 		c.MonitorVolume = min(50, c.MonitorVolume)
 	}
 	return c
 }
+
 func ToggleRoute(c Config, active bool) Config {
 	on := !(active && c.Route)
 	c.Enabled, c.Route, c.RouteRequested = on, on, on
 	c.Monitor, c.LiveMonitorRequested, c.PreviewSample = false, false, false
 	return c
+}
+
+func AutoRouteAvailable() bool {
+	_, err := routeOutputFrom(Devices(false))
+	return err == nil
+}
+
+func PickDefaultInput(devices []Device) string {
+	for _, d := range devices {
+		if DeviceKind(d.Name, true) != "virtual" && strings.Contains(strings.ToLower(d.Name), "rexus") {
+			return d.Name
+		}
+	}
+	for _, d := range devices {
+		if IsHeadsetDevice(d.Name) {
+			return d.Name
+		}
+	}
+	for _, d := range devices {
+		if DeviceKind(d.Name, true) != "virtual" {
+			return d.Name
+		}
+	}
+	if len(devices) > 0 {
+		return devices[0].Name
+	}
+	return ""
+}
+
+func pickDefaultInput(devices []Device) string {
+	return PickDefaultInput(devices)
+}
+
+// ApplyHeadsetAuto configures calm, natural headset tuning without harsh
+// sibilance, excessive compression ("borax"), or boosted room rumble.
+func ApplyHeadsetAuto(c Config) Config {
+	c.Deep = false
+	c.SmartVoice = true
+	c.HeadsetAuto = true
+	c.NeuralSuppression = true
+	if c.NoiseReduction < 65 || c.NoiseReduction > 75 {
+		c.NoiseReduction = 70
+	}
+	if c.InputGain < 75 || c.InputGain > 110 {
+		c.InputGain = 100
+	}
+	c.MonitorVolume = min(50, max(25, c.MonitorVolume))
+	return c
+}
+
+func autoRouteAlreadyRunning(c Config, meterLive bool) bool {
+	return meterLive && (c.Monitor || c.PreviewSample || c.Route)
+}
+
+func EnsureAutoRoute() error {
+	_, _, _ = EnsureSafeDefaultPlayback()
+	c := Load()
+	_, meterLive := readMeter()
+	if autoRouteAlreadyRunning(c, meterLive) {
+		return nil
+	}
+	devices := Devices(true)
+	inputFound := false
+	for _, d := range devices {
+		if d.Name == c.Input {
+			inputFound = true
+			break
+		}
+	}
+	if c.Input == "" || !inputFound {
+		c.Input = PickDefaultInput(devices)
+	}
+	if c.Input == "" {
+		return nil
+	}
+	if _, err := routeOutputFrom(Devices(false)); err != nil {
+		_ = writeJSON("mic-status.json", Status{Message: err.Error(), Updated: time.Now()})
+		return err
+	}
+	c.Enabled = true
+	c.Route, c.RouteRequested = true, true
+	c.Monitor, c.LiveMonitorRequested, c.PreviewSample = false, false, false
+	if err := Save(c); err != nil {
+		_ = writeJSON("mic-status.json", Status{Message: err.Error(), Updated: time.Now()})
+		return err
+	}
+	if !meterLive {
+		if err := Launch(); err != nil {
+			_ = writeJSON("mic-status.json", Status{Message: err.Error(), Updated: time.Now()})
+			return err
+		}
+	}
+	return nil
 }
 func Disable() error {
 	c := Load()
@@ -129,12 +239,35 @@ func readStatusFile() Status {
 	}
 	return s
 }
+func openParentWatchdog() func() bool {
+	raw := os.Getenv("SENJA_PARENT_PID")
+	if raw == "" {
+		return func() bool { return false }
+	}
+	pid, err := strconv.Atoi(raw)
+	if err != nil || pid <= 0 {
+		return func() bool { return false }
+	}
+	k := syscall.NewLazyDLL("kernel32.dll")
+	const synchronize = 0x00100000
+	h, _, _ := k.NewProc("OpenProcess").Call(synchronize, 0, uintptr(pid))
+	if h == 0 {
+		return func() bool { return true }
+	}
+	wait := k.NewProc("WaitForSingleObject")
+	return func() bool {
+		r, _, _ := wait.Call(h, 0)
+		return r == 0
+	}
+}
+
 func Launch() error {
 	path, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd := exec.Command(path, "--mic-engine")
+	cmd.Env = append(os.Environ(), fmt.Sprintf("SENJA_PARENT_PID=%d", os.Getpid()))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err = cmd.Start(); err != nil {
 		return err
@@ -142,6 +275,11 @@ func Launch() error {
 	return cmd.Process.Release()
 }
 func RunWorker() {
+	debug.SetGCPercent(50)
+	parentExited := openParentWatchdog()
+	if parentExited() {
+		return
+	}
 	k := syscall.NewLazyDLL("kernel32.dll")
 	name, _ := syscall.UTF16PtrFromString("Local\\SenjaMicWorker")
 	h, _, e := k.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(name)))
@@ -163,6 +301,9 @@ func RunWorker() {
 		c.Monitor = liveRequested
 		c.Route = routeRequested
 	}
+	if c.Route {
+		_, _, _ = EnsureSafeDefaultPlayback()
+	}
 	if err := Save(c); err != nil {
 		_ = writeJSON("mic-status.json", Status{Message: err.Error(), Updated: time.Now()})
 		return
@@ -177,19 +318,29 @@ func RunWorker() {
 	session.SetNoiseReduction(c.NoiseReduction)
 	session.SetMonitorVolume(c.MonitorVolume)
 	session.SetSmartVoice(c.SmartVoice)
+	session.SetHeadsetMode(c.HeadsetAuto)
 	meter := openMeter(true)
 	defer meter.close()
 	defer func() { meter.publish(Status{Updated: time.Now()}) }()
-	ticker := time.NewTicker(50 * time.Millisecond)
+	ticker := time.NewTicker(80 * time.Millisecond)
 	defer ticker.Stop()
 	lastConfig := time.Time{}
 	lastJSON := time.Time{}
+	lastMeter := time.Time{}
+	var lastPublished Status
+	lastMessage := ""
+	lastPlaybackGuard := time.Now()
+	lastParentCheck := time.Now()
+	lastConfigMod := time.Time{}
+	configPath := filepath.Join(directory(), "mic.json")
 	for {
-		s := Status{Active: session.Active(), Level: session.Level(), Message: "Uji mic aktif · pemrosesan lokal Senja", Updated: time.Now()}
-		if c.Monitor {
+		now := time.Now()
+		s := Status{Active: session.Active(), Level: session.Level(), Message: "Uji mic aktif · pemrosesan lokal Senja", Engine: session.Engine(), Updated: now}
+		if c.Route && c.Monitor {
+			s.Message = "Dengar sendiri & kirim ke Discord/FiveM aktif"
+		} else if c.Monitor {
 			s.Message = "Dengar langsung aktif · gunakan headset"
-		}
-		if c.Route {
+		} else if c.Route {
 			s.Message = "Kirim ke input virtual aktif · pilih CABLE Output di Discord/FiveM"
 		}
 		if c.PreviewSample {
@@ -212,10 +363,15 @@ func RunWorker() {
 				}
 			}
 		}
-		meter.publish(s)
-		if !s.Active || time.Since(lastJSON) >= time.Second {
+		if !s.Active || s.Active != lastPublished.Active || s.Level != lastPublished.Level || s.Message != lastPublished.Message || s.Engine != lastPublished.Engine || now.Sub(lastMeter) >= 250*time.Millisecond {
+			meter.publish(s)
+			lastPublished = s
+			lastMeter = now
+		}
+		if !s.Active || s.Message != lastMessage || now.Sub(lastJSON) >= 3*time.Second {
 			_ = writeJSON("mic-status.json", s)
-			lastJSON = time.Now()
+			lastJSON = now
+			lastMessage = s.Message
 		}
 		if !s.Active {
 			current := Load()
@@ -225,10 +381,28 @@ func RunWorker() {
 			return
 		}
 		<-ticker.C
-		if time.Since(lastConfig) < 200*time.Millisecond {
+		if time.Since(lastParentCheck) >= 2*time.Second {
+			lastParentCheck = time.Now()
+			if parentExited() {
+				session.Stop()
+				_ = writeJSON("mic-status.json", Status{Message: "Mikrofon dihentikan", Updated: time.Now()})
+				return
+			}
+		}
+		if time.Since(lastConfig) < 120*time.Millisecond {
 			continue
 		}
+		if c.Route && time.Since(lastPlaybackGuard) >= 30*time.Second {
+			_, _, _ = EnsureSafeDefaultPlayback()
+			lastPlaybackGuard = time.Now()
+		}
 		lastConfig = time.Now()
+		if info, statErr := os.Stat(configPath); statErr == nil {
+			if info.ModTime().Equal(lastConfigMod) {
+				continue
+			}
+			lastConfigMod = info.ModTime()
+		}
 		next := Load()
 		if next.LiveMonitorRequested {
 			next.LiveMonitorRequested = false
@@ -243,7 +417,7 @@ func RunWorker() {
 			_ = writeJSON("mic-status.json", Status{Message: "Mikrofon dihentikan", Updated: time.Now()})
 			return
 		}
-		if next.Input != c.Input || next.Monitor != c.Monitor || next.Route != c.Route || next.NeuralSuppression != c.NeuralSuppression || next.PreviewSample != c.PreviewSample {
+		if next.Input != c.Input || next.NeuralSuppression != c.NeuralSuppression || next.AIEngine != c.AIEngine || next.PreviewSample != c.PreviewSample {
 			session.Stop()
 			replacement, err := startConfigured(next)
 			if err != nil {
@@ -252,12 +426,20 @@ func RunWorker() {
 			}
 			session = replacement
 			c = next
+		} else if next.Monitor != c.Monitor || next.Route != c.Route {
+			if next.Route && !c.Route {
+				_, _, _ = EnsureSafeDefaultPlayback()
+				lastPlaybackGuard = time.Now()
+			}
+			session.SetOutputMode(next.Route, next.Monitor)
+			c = next
 		}
 		session.Configure(next.Deep, next.Gate)
 		session.SetInputGain(next.InputGain)
 		session.SetNoiseReduction(next.NoiseReduction)
 		session.SetMonitorVolume(next.MonitorVolume)
 		session.SetSmartVoice(next.SmartVoice)
+		session.SetHeadsetMode(next.HeadsetAuto)
 	}
 }
 
@@ -273,9 +455,6 @@ func startConfigured(c Config) (*Session, error) {
 	}
 	if !found {
 		return nil, fmt.Errorf("mikrofon tidak ditemukan; muat ulang perangkat")
-	}
-	if c.Route && c.Monitor {
-		return nil, fmt.Errorf("pilih satu mode audio: input virtual atau dengar sendiri")
 	}
 	if c.Route {
 		output, err := routeOutputFrom(Devices(false))

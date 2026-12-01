@@ -43,7 +43,9 @@ func logEvent(level, area, message string) {
 	}
 	line := fmt.Sprintf("%s [%s] [%s] %s\r\n", time.Now().Format("2006-01-02 15:04:05.000 -0700"), level, area, message)
 	_, _ = logHandle.WriteString(line)
-	_ = logHandle.Sync()
+	if level == "ERROR" || level == "FATAL" {
+		_ = logHandle.Sync()
+	}
 }
 
 func logLine(s string) { logEvent("INFO", "general", s) }

@@ -63,7 +63,7 @@ func (r *nativeResources) insertSearch(text string) {
 	r.caret = position + len(filtered)
 }
 func (n *nativeGlassPanel) focusResourceSearch() {
-	if n.resources.config.AllBackground {
+	if !n.resourcePage || n.resources.optionOpen != 0 {
 		return
 	}
 	n.focus = 25
@@ -73,7 +73,7 @@ func (n *nativeGlassPanel) focusResourceSearch() {
 	user32.NewProc("InvalidateRect").Call(n.hwnd, 0, 0)
 }
 func (n *nativeGlassPanel) resourceSearchKey(key uintptr) bool {
-	if !n.resourcePage || n.resources.config.AllBackground {
+	if !n.resourcePage || n.resources.optionOpen != 0 {
 		return false
 	}
 	ctrl, _, _ := user32.NewProc("GetKeyState").Call(0x11)
@@ -167,6 +167,10 @@ func (n *nativeGlassPanel) resourceSearchChar(char uintptr) bool {
 	return true
 }
 func resourceClipboardText() string {
+	return clipboardText(512)
+}
+
+func clipboardText(limit uintptr) string {
 	ok, _, _ := user32.NewProc("OpenClipboard").Call(0)
 	if ok == 0 {
 		return ""
@@ -185,22 +189,29 @@ func resourceClipboardText() string {
 		return ""
 	}
 	defer kernel32.NewProc("GlobalUnlock").Call(handle)
-	data := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), min(size/2, 512))
+	data := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), min(size/2, limit))
 	return syscall.UTF16ToString(data)
 }
 func (n *nativeGlassPanel) drawResourceSearch(ink, muted, card uint32) {
-	var saved uint32
-	nativeG("GdipSaveGraphics", n.graphics, uintptr(unsafe.Pointer(&saved)))
-	defer nativeG("GdipRestoreGraphics", n.graphics, uintptr(saved))
-	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(0), nativeF(102), 0)
+	t := n.tokens()
 	r := &n.resources
 	focused := n.focus == 25
-	n.round(20, 78, 318, 29, 10, card, false)
+	b := nativeControlBoxes[25]
+	n.round(b[0], b[1], b[2], b[3], 6, t.well, false)
+	border := t.line
 	if focused {
-		n.roundFloat(20.5, 78.5, 317, 28, 10, 0xff669dff, true, 1)
+		border = t.lineStrong
 	}
-	n.round(31, 86, 10, 10, 5, muted, true)
-	n.line(40, 95, 44, 99, muted, 1.5)
+	n.roundFloat(float32(b[0])+.5, float32(b[1])+.5, float32(b[2])-1, float32(b[3])-1, 6, border, true, 1)
+	if focused {
+		n.roundFloat(float32(b[0]+2), float32(b[1]+b[3])-2.5, float32(b[2]-4), 2, 1, t.accent, false, 0)
+	}
+	sx := int(n.projectX(float32(b[0] + 13)))
+	projection := n.projected
+	n.projected = false
+	n.round(sx, b[1]+12, 9, 9, 4, muted, true)
+	n.line(sx+8, b[1]+20, sx+12, b[1]+24, muted, 1.4)
+	n.projected = projection
 	text, color := r.query, ink
 	if text == "" && !focused {
 		text = "Cari aplikasi…"
@@ -209,17 +220,17 @@ func (n *nativeGlassPanel) drawResourceSearch(ink, muted, card uint32) {
 	// Scroll the displayed text to keep the caret visible for long queries.
 	runes := []rune(text)
 	start := 0
-	if focused && r.caret > 30 {
-		start = r.caret - 30
+	if focused && r.caret > 62 {
+		start = r.caret - 62
 	}
 	if start > len(runes) {
 		start = 0
 	}
 	text = string(runes[start:])
 	if focused && r.selectAll && r.query != "" {
-		n.round(54, 84, min(249, n.resourceSearchWidth(text)), 17, 2, 0x993f83f8, false)
+		n.round(b[0]+34, b[1]+8, min(b[2]-80, n.resourceSearchWidth(text)), 20, 2, t.accentSoft, false)
 	}
-	n.drawText(text, 52, 84, 251, 21, 12, false, color, false, true)
+	n.drawText(text, b[0]+34, b[1]+7, b[2]-80, 24, 12, false, color, false, true)
 	if focused && r.caretVisible && !r.selectAll {
 		before := []rune(r.query)
 		position := min(max(0, r.caret), len(before))
@@ -231,12 +242,13 @@ func (n *nativeGlassPanel) drawResourceSearch(ink, muted, card uint32) {
 		if position == start {
 			width = 0
 		}
-		x := min(301, 52+max(0, width))
-		n.line(x, 85, x, 99, ink, 1)
+		x := min(b[0]+b[2]-44, b[0]+34+max(0, width))
+		n.line(x, b[1]+9, x, b[1]+27, ink, 1)
 	}
 	if r.query != "" {
-		n.line(317, 88, 325, 96, muted, 1.5)
-		n.line(317, 96, 325, 88, muted, 1.5)
+		x := b[0] + b[2] - 23
+		n.line(x-4, b[1]+15, x+4, b[1]+23, muted, 1.5)
+		n.line(x-4, b[1]+23, x+4, b[1]+15, muted, 1.5)
 	}
 }
 

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"math"
 	"samar/internal/updatestate"
 	"testing"
 	"time"
@@ -15,40 +14,35 @@ func TestUpdateActionAvailability(t *testing.T) {
 		pending, enabled, mark bool
 		label                  string
 	}{
-		{0, false, false, false, "Pembaruan"}, {1, true, false, true, "Pembaruan"},
+		{0, false, true, false, "Cek update"}, {1, true, false, true, "Pembaruan"},
 		{2, true, false, true, "Pembaruan"}, {3, true, false, true, "Pembaruan"},
-		{4, false, false, false, "Sudah terbaru"}, {5, false, false, false, "Pembaruan"},
-		{5, true, true, true, "Perbarui"}, {6, true, true, true, "Perbarui"}, {6, false, false, false, "Pembaruan"},
+		{4, false, true, false, "Cek update"}, {5, false, true, false, "Cek update"},
+		{5, true, true, true, "Perbarui"}, {6, true, true, true, "Perbarui"}, {6, false, true, false, "Cek update"},
 	} {
 		label, _, enabled, mark := updatePresentation(c.phase, c.pending, "1.1.7")
 		if label != c.label || enabled != c.enabled || mark != c.mark {
 			t.Fatalf("%+v: %s %v %v", c, label, enabled, mark)
 		}
-		n := nativeGlassPanel{updatePhase: c.phase, updateAvailable: c.pending}
-		if n.controlEnabled(7) != c.enabled || n.controlEnabled(6) != (c.phase != 2) || n.controlEnabled(4) != (c.phase != 2) || n.controlEnabled(5) != (c.phase != 2) {
+		n := nativeGlassPanel{activePage: pageUpdate, updatePhase: c.phase, updateAvailable: c.pending}
+		if n.controlEnabled(7) != c.enabled {
 			t.Fatalf("control state %+v", c)
 		}
 	}
 }
 
-func TestDownloadMotionContinuousMonotonicAndFinite(t *testing.T) {
+func TestDownloadProgressUpdatesImmediatelyAndNeverMovesBackward(t *testing.T) {
 	start := time.Now()
 	m := nativeDownloadMotion{}
 	m.target(.4, start)
-	if !m.advance(start.Add(80*time.Millisecond)) || m.value <= 0 || m.value >= .4 {
+	m.advance(start.Add(80 * time.Millisecond))
+	if m.value <= 0 || m.value > .4 {
 		t.Fatal(m)
 	}
-	before := m.value
+	prev := m.value
 	m.target(.8, start.Add(80*time.Millisecond))
-	if math.Abs(m.value-before) > 1e-9 {
-		t.Fatal("progress jumped", m)
-	}
 	m.advance(start.Add(160 * time.Millisecond))
-	if m.value < before || m.value >= .8 {
-		t.Fatal(m)
-	}
-	if m.advance(start.Add(240*time.Millisecond)) || m.value != .8 {
-		t.Fatal("did not settle", m)
+	if m.value <= prev || m.value > .8 {
+		t.Fatal("progress did not advance smoothly", m)
 	}
 	m.target(.1, start.Add(time.Second))
 	if m.to != .8 {
@@ -75,32 +69,20 @@ func TestDownloadCopyRealMeasurements(t *testing.T) {
 	}
 }
 
-func TestUpdateNoticePulsesThenStops(t *testing.T) {
+func TestUpdateNoticeNeverPulses(t *testing.T) {
 	start := time.Now()
-	for _, offset := range []time.Duration{0, 600 * time.Millisecond, 1200 * time.Millisecond, 1800 * time.Millisecond, 3 * time.Second} {
-		scale, active := updateNoticeScale(start, start.Add(offset))
-		if math.Abs(scale-1) > 1e-9 || active != (offset < 1800*time.Millisecond) {
-			t.Fatal(offset, scale, active)
-		}
-	}
-	for _, offset := range []time.Duration{300 * time.Millisecond, 900 * time.Millisecond, 1500 * time.Millisecond} {
-		scale, active := updateNoticeScale(start, start.Add(offset))
-		if math.Abs(scale-1.08) > 1e-9 || !active {
-			t.Fatal(offset, scale, active)
-		}
-	}
 	if scale, active := updateNoticeScale(time.Time{}, start); scale != 1 || active {
 		t.Fatal("idle badge animates")
 	}
 }
 
 func TestReadyPromptCanBeDeferredWithoutApplying(t *testing.T) {
-	n := nativeGlassPanel{preview: true, updatePhase: 7, updateAvailable: true, pressed: -1, keyPressed: -1}
-	if !n.showReadyPrompt() || n.controlEnabled(4) || n.controlEnabled(5) || !n.controlEnabled(6) || !n.controlEnabled(7) {
+	n := nativeGlassPanel{preview: true, activePage: pageUpdate, updatePhase: 7, updateAvailable: true, pressed: -1, keyPressed: -1}
+	if !n.showReadyPrompt() || !n.controlEnabled(7) {
 		t.Fatal("invalid ready controls")
 	}
 	n.choose(cmdRefresh)
-	if n.showReadyPrompt() || n.updatePhase != 7 || len(n.actions) != 0 || !n.controlEnabled(4) {
+	if n.showReadyPrompt() || n.updatePhase != 7 || len(n.actions) != 0 || !n.controlEnabled(7) {
 		t.Fatal("Nanti applied or lost update")
 	}
 	label, _, enabled, _ := updatePresentation(7, true, "1.1.12")

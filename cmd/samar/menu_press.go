@@ -8,26 +8,60 @@ import (
 	"unsafe"
 )
 
-var nativeControlBoxes = [72][4]int{{20, 102, 154, 84}, {184, 102, 154, 84}, {20, 196, 154, 84}, {184, 196, 154, 84}, {20, 294, 318, 42}, {20, 336, 318, 42}, {20, 430, 154, 48}, {184, 430, 154, 48}, {-104, 488, 96, 36}, {20, 378, 318, 42}, {-104, 102, 96, 42}, {-104, 152, 96, 42}, {20, 114, 318, 32}, {20, 146, 318, 32}, {20, 178, 318, 32}, {20, 210, 318, 32}, {20, 242, 318, 32}, {20, 274, 318, 32}, {20, 313, 68, 25}, {270, 313, 68, 25}, {20, 344, 318, 33}, {20, 382, 318, 33}, {20, 443, 154, 34}, {184, 443, 154, 34}, {20, 486, 318, 29}, {20, 78, 318, 29}, {310, 78, 28, 29}}
-var nativeControlCommands = [72]uint32{cmdStyleGlass, cmdStyleAcrylic, cmdStyleClear, cmdStyleSolid, cmdRounded, cmdStartup, cmdRefresh, cmdCheckUpdates, cmdExit, cmdAutoInstall, cmdTaskbarPage, cmdResources, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314}
-var nativeFocusOrder = []int{10, 11, 38, 48, 0, 1, 2, 3, 4, 5, 9, 6, 7, 37, 25, 26, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 35, 27, 28, 29, 36, 22, 23, 24, 30, 31, 32, 33, 34, 8}
+const (
+	pageTaskbar   = 0
+	pageResources = 1
+	pageMic       = 2
+	pageHeadset   = 3
+	pageSettings  = 4
+	pageAbout     = 5
+	pageUpdate    = 6
+
+	cmdHeadsetPage  = 119
+	cmdSettingsPage = 120
+	cmdAboutPage    = 121
+	cmdUpdatePage   = 122
+	cmdMinimizeWin  = 123
+	cmdPickBg       = 124
+	cmdClearBg      = 125
+	cmdOnlineBg       = 126
+	cmdGalleryBack    = 127
+	cmdGalleryRefresh = 128
+	cmdGalleryTabAll  = 129
+	cmdGalleryTabFav  = 134
+	cmdGalleryCard0   = 135
+	cmdGalleryApply   = 145
+	cmdGallerySave    = 146
+	cmdGalleryFav     = 147
+	cmdCloseBg        = 148
+	cmdCloseAll       = 149
+	cmdCloseCancel    = 150
+	cmdOpenGithub     = 151
+	cmdOpenProfile    = 152
+	cmdLangDropdown   = 153
+	cmdSimUpdate      = 154
+	cmdLangPick0      = 160
+)
+
+const nativeControlCount = 116
+
+var nativeControlBoxes = [nativeControlCount][4]int{{24, 86, 336, 130}, {378, 86, 336, 130}, {24, 234, 336, 130}, {378, 234, 336, 130}, {24, 168, 690, 68}, {24, 86, 690, 68}, {24, 250, 690, 56}, {24, 168, 690, 68}, {nativeContentWidth - 64, 22 - nativeTitleBarHeight, 44, 36}, {24, 86, 690, 68}, {-176, 24, 152, 42}, {-176, 74, 152, 42}, {24, 218, 432, 32}, {24, 250, 432, 32}, {24, 282, 432, 32}, {24, 314, 432, 32}, {24, 346, 432, 32}, {24, 378, 432, 32}, {24, 354, 84, 26}, {372, 354, 84, 26}, {24, 344, 432, 44}, {24, 388, 432, 44}, {24, 396, 292, 44}, {328, 396, 128, 44}, {348, 456, 108, 34}, {24, 180, 432, 29}, {426, 180, 30, 29}}
+var nativeControlCommands = [nativeControlCount]uint32{cmdStyleGlass, cmdStyleAcrylic, cmdStyleClear, cmdStyleSolid, cmdRounded, cmdStartup, cmdRefresh, cmdCheckUpdates, cmdExit, cmdAutoInstall, cmdTaskbarPage, cmdResources, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314}
+var nativeFocusOrder = []int{10, 11, 48, 0, 1, 2, 3, 4, 5, 9, 6, 7, 37, 25, 26, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 35, 27, 28, 29, 36, 22, 23, 24, 30, 31, 32, 33, 34, 8}
 
 func (n *nativeGlassPanel) nextFocus(current, delta int) int {
 	order := nativeFocusOrder[:]
 	if n.micPage {
-		order = []int{10, 11, 38, 48, 69, 49, 65, 64, 50, 51, 68, 70, 71, 55, 8}
+		order = []int{10, 11, 48, 73, 54, 69, 49, 65, 64, 50, 51, 68, 70, 55, 8}
+		if n.mic.headsetTab {
+			order = []int{10, 11, 48, 73, 55, 74, 75, 76, 77, 78, 79, 8}
+		}
 	}
 	if n.micPage && n.mic.dropdown != 0 {
 		order = []int{56, 57, 58, 59, 60, 61, 62, 63}
 	}
-	if n.systemPage {
-		order = []int{10, 11, 38, 48, 39, 40, 41, 42, 43, 44, 45, 46, 47, 8}
-	}
 	if n.resourcePage && n.resources.optionOpen == 0 {
-		order = []int{10, 11, 38, 48, 35, 36, 37, 25, 26, 12, 13, 14, 15, 18, 19, 22, 23, 8}
-		if n.resources.tuning {
-			order = []int{10, 11, 38, 48, 35, 36, 27, 28, 29, 20, 21, 24, 8}
-		}
+		order = []int{10, 11, 48, 20, 21, 37, 25, 26, 12, 80, 13, 81, 14, 82, 15, 83, 18, 19, 22, 23, 8}
 	}
 	pos := -1
 	for i, v := range order {
@@ -108,11 +142,19 @@ func (n *nativeGlassPanel) pressControl(i int) {
 	if n.presses[i].to == 1 && !n.presses[i].releasePending {
 		return
 	}
+	if n.reduceMotion() {
+		n.presses[i] = nativePress{}
+		return
+	}
 	n.presses[i].target(1, time.Now())
 	n.ensureAnimationTicker()
 }
 func (n *nativeGlassPanel) releaseControl(i int, clicked bool) {
 	if i < 0 || i >= len(n.presses) {
+		return
+	}
+	if n.reduceMotion() {
+		n.presses[i] = nativePress{}
 		return
 	}
 	if n.presses[i].to == 0 && !n.presses[i].releasePending {
@@ -129,23 +171,8 @@ func (n *nativeGlassPanel) beginPress(i int) uint32 {
 	return n.beginPressAt(i, float32(b[0])+float32(b[2])/2, float32(b[1])+float32(b[3])/2)
 }
 func (n *nativeGlassPanel) beginPressAt(i int, cx, cy float32) uint32 {
-	cx = n.projectX(cx)
 	var saved uint32
 	nativeG("GdipSaveGraphics", n.graphics, uintptr(unsafe.Pointer(&saved)))
-	if i < 0 || i >= len(n.presses) || n.presses[i].value == 0 || n.reduceMotion() {
-		return saved
-	}
-	depth := .018
-	if i == 4 || i == 5 || i == 9 || i == 20 || i == 21 {
-		depth = .015
-	}
-	if i == 8 {
-		depth = .025
-	}
-	scale := float32(1 - depth*n.presses[i].value)
-	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(cx), nativeF(cy), 0)
-	nativeG("GdipScaleWorldTransform", n.graphics, nativeF(scale), nativeF(scale), 0)
-	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(-cx), nativeF(-cy), 0)
 	return saved
 }
 func (n *nativeGlassPanel) endPress(saved uint32) {

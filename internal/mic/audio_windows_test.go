@@ -17,10 +17,16 @@ func TestMonitorPlaybackPrimesBeforeRestart(t *testing.T) {
 	if err := prefill.Begin(1, invoke); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 2; i++ {
 		if err := prefill.Submitted(1, invoke); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if len(calls) != 1 {
+		t.Fatalf("monitor started before 30 ms: %v", calls)
+	}
+	if err := prefill.Submitted(1, invoke); err != nil {
+		t.Fatal(err)
 	}
 	if len(calls) != 2 || calls[0] != "waveOutPause" || calls[1] != "waveOutRestart" {
 		t.Fatalf("monitor startup sequence = %v", calls)
@@ -30,6 +36,18 @@ func TestMonitorPlaybackPrimesBeforeRestart(t *testing.T) {
 	}
 	if len(calls) != 2 {
 		t.Fatalf("monitor restarted twice: %v", calls)
+	}
+}
+
+func TestHotAudioProcLookupDoesNotAllocate(t *testing.T) {
+	for _, name := range []string{"waveInAddBuffer", "waveOutWrite"} {
+		proc := audioProc(name)
+		if proc == nil || proc != audioProc(name) {
+			t.Fatalf("%s lookup is not cached", name)
+		}
+		if allocated := testing.AllocsPerRun(1000, func() { _ = audioProc(name) }); allocated != 0 {
+			t.Fatalf("%s lookup allocates %.1f times per block", name, allocated)
+		}
 	}
 }
 
@@ -50,7 +68,7 @@ func TestDefaultOutputAcceptsPausedMonitorStartup(t *testing.T) {
 	if err := prefill.Begin(out, call); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 3; i++ {
 		if err := prefill.Submitted(out, call); err != nil {
 			t.Fatal(err)
 		}

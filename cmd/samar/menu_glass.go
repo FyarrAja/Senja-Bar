@@ -53,7 +53,7 @@ func glassMenuEvent(_ uintptr, event uint32, hwnd uintptr, _ int32, _ int32, _ u
 	glassMenu = hwnd
 	glassClientOrigin = point{}
 	user32.NewProc("ClientToScreen").Call(hwnd, uintptr(unsafe.Pointer(&glassClientOrigin)))
-	corner, dark, border, none := uint32(2), uint32(0), uint32(menuColor(0xe3f0fb)), uint32(1)
+	corner, dark, border, none := uint32(2), uint32(1), uint32(menuColor(0x363b44)), uint32(1)
 	dwmSetWindowAttribute.Call(hwnd, 38, uintptr(unsafe.Pointer(&none)), 4)
 	dwmSetWindowAttribute.Call(hwnd, 20, uintptr(unsafe.Pointer(&dark)), 4)
 	dwmSetWindowAttribute.Call(hwnd, 33, uintptr(unsafe.Pointer(&corner)), 4)
@@ -73,7 +73,7 @@ func paintMenuBackdrop(dc uintptr, bounds rect) {
 			}
 		}
 	}
-	paintMenuFill(dc, bounds, 0xd4e4f1, 0)
+	paintMenuFill(dc, bounds, 0x1f2227, 0)
 }
 func prepareMenuBackdrop(anchor point, height int32) {
 	prepareMenuBackdropMaterial(anchor, height, true)

@@ -72,3 +72,28 @@ func TestToggleRouteExcludesLocalMonitor(t *testing.T) {
 		t.Fatalf("route kept capturing after stop: %+v", off)
 	}
 }
+
+func TestToggleLiveKeepsAutoRouteActiveWhenCableAvailable(t *testing.T) {
+	live := toggleLive(Config{MonitorVolume: 25}, false, true)
+	if !live.Enabled || !live.Monitor || !live.Route || !live.RouteRequested {
+		t.Fatalf("live monitor stopped virtual route: %+v", live)
+	}
+	back := toggleLive(live, true, true)
+	if !back.Enabled || back.Monitor || !back.Route || !back.RouteRequested {
+		t.Fatalf("stopping live monitor did not keep automatic route: %+v", back)
+	}
+	off := toggleLive(live, true, false)
+	if off.Enabled || off.Monitor || off.Route {
+		t.Fatalf("stopping live monitor without cable did not stop capture: %+v", off)
+	}
+}
+
+func TestAutoRouteDoesNotTrustStaleStatusWithoutLiveMeter(t *testing.T) {
+	config := Config{Route: true}
+	if autoRouteAlreadyRunning(config, false) {
+		t.Fatal("stale JSON status prevented the microphone worker from restarting")
+	}
+	if !autoRouteAlreadyRunning(config, true) {
+		t.Fatal("fresh shared-memory meter was not accepted as a live worker")
+	}
+}

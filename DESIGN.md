@@ -1,33 +1,42 @@
-# Native control panel
+# Senja Bar — Ghost Fluent Landscape
 
 ## Direction
-Operate: an everyday Windows utility with readable controls and honest state. Retain the Senja mark, dark glass, round panel and blue active navigation. Revisions expand the useful layout instead of adding more decoration.
+
+Native Windows utility with Ghost Downloader 3's broad desktop composition translated into Senja's Go/Win32/GDI+ renderer. A narrow icon rail, calm graphite canvas, title-level commands, flat grouped surfaces, and high-information list rows make the app read as a Windows 11 utility rather than a stretched compact popup. Ghost's Python/PySide6 runtime and branding are not embedded.
+
+## Tokens
+
+### Graphite Dark (`AppsUseLightTheme = 0`)
+- Canvas and hero `#181A1E`, sidebar `#111317`, surface `#24272C`, surface hover `#2B2F35`, subtle `#2B2E34`, well `#101216`.
+- Hairline border `#28FFFFFF`, strong border `#40FFFFFF`.
+- Primary ink `#F5F7FA`, secondary `#D9DDE3`, muted `#AAB1BC`.
+- Primary accent `#4CC2FF`, hover accent `#6BCFFF`, soft accent `#204CC2FF`, text on accent `#001926`.
+- Success `#6CCB5F`, warning `#F5B942`, danger ink `#FF99A4`, solid danger `#C42B1C`.
+
+### Fluent Light (`AppsUseLightTheme = 1`)
+- Canvas `#F3F3F3`, sidebar `#F7F7F7`, hero `#F3F3F3`, surface `#FFFFFF`, subtle `#FBFBFB`, well `#E6E6E6`.
+- Hairline border `#18000000`, strong border `#30000000`.
+- Primary ink `#1B1B1B`, secondary `#3D3D3D`, muted `#616161`.
+- Primary accent `#0067C0` with white on-fill text; success `#0F7B0F`, warning `#9D5D00`, danger `#C42B1C`.
 
 ## Layout
-- Panel: 620 × 548 logical pixels, 24 px outside radius; automatic DPI scaling.
-- Navigation: 140 px, consistent 42 px hit areas; Taskbar, RAM & CPU, Sistem, Mic; Exit stays anchored at the bottom.
-- Content: 480 px with approximately 27 px side margins. Native text stays at its original size while geometry reflows horizontally; no stretched glyphs.
-- Type: Segoe UI for native Windows consistency; headings 26, primary controls 12–14, contextual metadata 10–12.
-- Buttons and grouped controls use 10–14 px radii; no mouse-click focus outline. Keyboard navigation retains a visible focus indicator.
 
-## Surfaces
-- RAM & CPU separates applications from automatic rules. Real memory/CPU measurements are in the header. Running processes are prioritised by working set, with per-app memory and protection status.
-- System tools are flat separated rows, with origin labels where Senja and Windows actions differ. Live measurements and errors come from the backend, never illustrative success states.
-- Mic has source selection, a processed level meter, noise-gate and character controls, plus separate switches for local self-monitoring and processed-audio routing through an already installed VB-CABLE. The modes are mutually exclusive.
+- Panel: `976 × 556` logical pixels, 4 px outer radius, automatic DPI scaling, centered on the active monitor.
+- Navigation rail: `72 px`, icon-only, with exactly three destinations: Taskbar, RAM & CPU, and Mikrofon.
+- Internal title bar: `48 px`, with branding, centered search, and native window commands.
+- Content: `904 × 508 px` native 1:1 coordinate space below the title bar. Drawing, text, icons, focus, and hit targets use identical geometry; no horizontal projection.
+- Taskbar: four material choices share one broad row; three preference panels and two actions follow on a landscape grid.
+- RAM & CPU: global controls and scope/search form a toolbar. Application rows are `60 px` high with a `32 px` real shell icon, stacked name/status, tabular memory, separate selection, and an `84 × 34` Trim action. Loading is centered from the `788 × 244` list bounds.
+- Mikrofon and Output IEM: two-column operating surfaces. Source, preset, and live meter stay left; processing values and the primary monitor/filter switch stay right.
+- The standalone System page is removed. Its telemetry backend remains internal because RAM & CPU uses the live RAM/CPU snapshot.
 
-## Verification
-Motion uses a shared critically damped navigation plate, a moving tab underline, short press/release feedback, subtle hover feedback, an animated mic meter and expanding dropdowns. Updates coalesce at 120 Hz only while motion is active; the mic timer does not repaint an unchanged idle meter. Positions use fractional pixels for the new navigation/meter controls. Windows client animation preferences are the default; an explicit local `Senja/ui.json` Motion preference can choose `smooth` or `reduced`.
+## Interaction
 
-Mic source, output, preset, voice character, gate threshold and input gain use keyboard-accessible dropdowns. Popups isolate input from underlying controls, support Escape and outside-click dismissal, and page long device lists six at a time. Device rows use authored stroke icons for mic, headset, speaker, virtual and generic output. A 32-bar meter ascends from short to tall with a logarithmic dBFS scale and smoothly lit bars. “Dengar suara sendiri” is an explicit local monitor switch. Input gain is DSP gain for the local test, not a Windows system microphone volume control.
+- Windows ToggleSwitch, ProgressBar, keyboard focus rings, title-level commands, and clear hover/selected states follow native Fluent expectations.
+- Decorative hover, press, slide, spring, and loading animation stays disabled. State changes render immediately; meters and progress remain event-driven.
+- Loading uses three static dots plus `Memuat aplikasi…`; no idle repaint loop.
+- Long application/device names truncate before memory and action columns; no control is scaled or flattened.
 
-Render actual GDI+ drawing functions at 100% and 125%; verify projected pointer targets at 100%, 125%, 150% and 200%. Preserve disabled, loading, empty, error and keyboard focus states. Bounded review: one initial batch, one correction batch, then stop visual polishing.
+## Reference and licensing
 
-Mic processing update (2026-10-29): the source caption identifies RNNoise and Auto voice processing. Auto uses speech probability and fixed makeup gain; Deep is bass EQ. The local-monitor boundary stays visible. Neural model strength is not represented as a percentage control.
-
-Mic preview update: replaced the persistent self-listen toggle with a Dengarkan contoh 3 detik action in the same control footprint. Phase messages distinguish preparation, RAM-only capture, single playback with capture stopped, and completion. Ordinary Mulai uji mic keeps output closed.
-
-Mic simplification: no refresh/reset/output-selector actions. Refresh input endpoints on opening the input list. Output follows Windows default. Removed controls are absent from keyboard navigation and hit testing; primary action follows the preview/default-output hint, with status beneath.
-
-Mic self-listen update: add explicit live self-monitor switch with headset/latency helper, preserving sample preview as a separate action. Preset labels are plain Indonesian and paired with authored 20px stroke icons. The preset menu shows seven 44px rows in one view, each with title, short explanation and a selection check; keyboard can reach every row. No output picker, refresh or reset controls are reintroduced.
-
-Mic routing extension: Dengar suara sendiri starts/stops local playback. Kirim ke Discord/FiveM sends processed audio into the installed VB-CABLE endpoint without local playback. Both controls clearly show their active state and cannot run together. The status below the controls identifies routing failures and the external recording endpoint to select. Meter reads at 20Hz with half-bar quantization, without driving whole-window 120Hz animation; interactive controls retain their motion.
+Layout grammar references [Ghost Downloader 3](https://github.com/xiaoyouchr/ghost-downloader-3), especially its `MSFluentWindow`, 960 × 540 minimum shell, 60 px task cards, 48 px source icons, stacked metadata, and right-side actions. Both projects use GPL-3.0. Senja ports the structure into its existing native renderer rather than adding PySide6/QFluentWidgets.

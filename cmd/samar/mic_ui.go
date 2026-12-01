@@ -5,28 +5,35 @@ package main
 import (
 	"fmt"
 	"samar/internal/mic"
-	"strings"
 	"time"
 )
 
 const cmdMic = 118
+const micPollIntervalMS = 100
 
 type nativeMic struct {
 	config                            mic.Config
 	devices                           []mic.Device
-	loaded, details                   bool
+	loaded, details, aiAvailable      bool
 	message                           string
 	pending                           time.Time
 	status                            mic.Status
 	level, reveal                     nativeMotion
 	monitorMotion                     nativeMotion
-	routeMotion                       nativeMotion
 	dropdown, offset, closingDropdown int
+	headsetTab                        bool
+	headset                           mic.HeadsetConfig
+	headsetStatus                     mic.HeadsetStatus
+	headsetOuts                       []mic.Device
+	headsetMotion, headsetLevel       nativeMotion
+	headsetBusy                       bool
+	headsetMsg                        string
+	headsetInstallCh                  chan error
 }
 
 func init() {
 	nativeControlCommands[48] = cmdMic
-	nativeControlBoxes[48] = [4]int{-104, 252, 96, 42}
+	nativeControlBoxes[48] = [4]int{-68, 196, 64, 58}
 	for i := 49; i <= 55; i++ {
 		nativeControlCommands[i] = 800 + uint32(i-49)
 	}
@@ -41,76 +48,89 @@ func init() {
 	nativeControlCommands[69] = 812
 	nativeControlCommands[70] = 813
 	nativeControlCommands[71] = 814
+	nativeControlCommands[73] = 815
+	nativeControlCommands[74] = 816
+	nativeControlCommands[75] = 817
+	nativeControlCommands[76] = 818
+	nativeControlCommands[77] = 819
+	nativeControlCommands[78] = 830
+	nativeControlCommands[79] = 831
 }
 func (n *nativeGlassPanel) layoutMicControls() {
-	nativeControlBoxes[49] = [4]int{20, 92, 318, 44}
-	nativeControlBoxes[65] = [4]int{20, 144, 318, 36}
-	nativeControlBoxes[64] = [4]int{20, 244, 318, 24}
-	nativeControlBoxes[50] = [4]int{20, 268, 318, 24}
-	nativeControlBoxes[51] = [4]int{20, 292, 318, 24}
-	nativeControlBoxes[68] = [4]int{20, 316, 318, 24}
-	nativeControlBoxes[70] = [4]int{20, 348, 318, 44}
-	nativeControlBoxes[71] = [4]int{20, 400, 318, 44}
-	nativeControlBoxes[66] = [4]int{}
-	nativeControlBoxes[67] = [4]int{}
-	nativeControlBoxes[52] = [4]int{}
-	nativeControlBoxes[53] = [4]int{}
-	nativeControlBoxes[54] = [4]int{}
-	nativeControlBoxes[55] = [4]int{309, 20, 29, 30}
-	nativeControlBoxes[69] = [4]int{252, 20, 49, 30}
+	if n.mic.headsetTab {
+		for _, id := range []int{49, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 73} {
+			nativeControlBoxes[id] = [4]int{}
+		}
+		nativeControlBoxes[79] = [4]int{644, 90, 56, 34}
+		nativeControlBoxes[74] = [4]int{42, 204, 360, 38}
+		nativeControlBoxes[75] = [4]int{416, 204, 280, 38}
+		nativeControlBoxes[76] = [4]int{510, 282, 186, 28}
+		nativeControlBoxes[77] = [4]int{510, 316, 186, 28}
+		nativeControlBoxes[78] = [4]int{510, 350, 186, 28}
+		n.layoutMicDropdown()
+		return
+	}
+	nativeControlBoxes[49] = [4]int{42, 114, 300, 36}
+	nativeControlBoxes[65] = [4]int{204, 226, 168, 28}
+	nativeControlBoxes[64] = [4]int{204, 262, 168, 28}
+	nativeControlBoxes[50] = [4]int{204, 298, 168, 28}
+	nativeControlBoxes[51] = [4]int{204, 334, 168, 28}
+	nativeControlBoxes[68] = [4]int{204, 370, 168, 28}
+	nativeControlBoxes[54] = [4]int{424, 234, 146, 36}
+	nativeControlBoxes[70] = [4]int{644, 282, 56, 34}
+	for _, id := range []int{52, 53, 55, 66, 67, 69, 71, 73, 74, 75, 76, 77, 78, 79} {
+		nativeControlBoxes[id] = [4]int{}
+	}
 	n.layoutMicDropdown()
 }
 func (n *nativeGlassPanel) loadMic() {
 	m := &n.mic
 	m.config = mic.Load()
+	m.aiAvailable = mic.DeepFilterAvailable()
 	m.devices = mic.Devices(true)
 	m.loaded = true
 	m.status = mic.ReadStatus()
-	if m.config.Input == "" {
-		for _, d := range m.devices {
-			if strings.Contains(strings.ToLower(d.Name), "rexus") {
-				m.config.Input = d.Name
-				break
-			}
+	found := false
+	for _, d := range m.devices {
+		if d.Name == m.config.Input {
+			found = true
+			break
 		}
 	}
-	if m.config.Input == "" && len(m.devices) > 0 {
-		m.config.Input = m.devices[0].Name
+	if m.config.Input == "" || !found {
+		m.config.Input = mic.PickDefaultInput(m.devices)
 	}
+	m.headset = mic.LoadHeadset()
+	m.headsetStatus = mic.ReadHeadsetStatus()
+	m.headsetOuts = mic.PhysicalOutputs(mic.Devices(false))
 }
 func (n *nativeGlassPanel) micAction(command uint32) bool {
 	if command == cmdMic {
+		n.activePage = pageMic
 		n.micPage = true
-		n.systemPage = false
+		n.mic.headsetTab = false
 		n.resourcePage = false
 		n.resources.optionOpen = 0
 		n.focus = -1
+		n.triggerPageReveal()
 		if !n.mic.loaded {
 			n.loadMic()
 		}
-		user32.NewProc("SetTimer").Call(n.hwnd, 0x534d, 50, 0)
+		if !n.preview && !n.mic.status.Active && !n.mic.config.PreviewSample && mic.AutoRouteAvailable() {
+			go func() { _ = mic.EnsureAutoRoute() }()
+		}
+		user32.NewProc("SetTimer").Call(n.hwnd, 0x534d, micPollIntervalMS, 0)
 	} else if n.micPage && command >= 820 && command <= 827 {
 		n.selectMicOption(int(command - 820))
 		return true
-	} else if !n.micPage || command < 800 || command > 814 {
+	} else if !n.micPage || command < 800 || command > 831 {
 		return false
 	} else {
 		m := &n.mic
 		m.message = ""
 		status := mic.ReadStatus()
 		switch command {
-		case 814:
-			if n.preview {
-				break
-			}
-			m.config = mic.ToggleRoute(mic.Load(), status.Active)
-			if err := mic.Save(m.config); err != nil {
-				m.message = err.Error()
-			} else if !status.Active {
-				if err := mic.Launch(); err != nil {
-					m.message = err.Error()
-				}
-			}
+
 		case 813:
 			if n.preview {
 				break
@@ -118,13 +138,13 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 			m.config = mic.ToggleLive(mic.Load(), status.Active)
 			if err := mic.Save(m.config); err != nil {
 				m.message = err.Error()
-			} else if !status.Active {
+			} else if !status.Active && m.config.Enabled {
 				if err := mic.Launch(); err != nil {
 					m.message = err.Error()
 				}
 			}
 		case 800:
-			if !status.Active {
+			if !(status.Active && m.config.PreviewSample) {
 				m.devices = mic.Devices(true)
 				n.openMicDropdown(1)
 			}
@@ -161,8 +181,35 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 			n.openMicDropdown(7)
 		case 812:
 			m.config.SmartVoice = !m.config.SmartVoice
+			if m.config.SmartVoice {
+				m.config.HeadsetAuto = true
+				m.config = mic.ApplyHeadsetAuto(m.config)
+			} else {
+				m.config.HeadsetAuto = false
+			}
 			if err := mic.Save(m.config); err != nil {
 				m.message = err.Error()
+			}
+		case 805:
+			if n.preview {
+				break
+			}
+			m.aiAvailable = mic.DeepFilterAvailable()
+			changed, err := mic.ToggleAIEngine(mic.Load(), m.aiAvailable)
+			if err != nil {
+				m.message = err.Error()
+				break
+			}
+			if err := mic.Save(changed); err != nil {
+				m.message = err.Error()
+			} else {
+				m.config = changed
+				m.message = "Mengganti mesin suara…"
+				if !status.Active && mic.AutoRouteAvailable() {
+					if err := mic.EnsureAutoRoute(); err != nil {
+						m.message = err.Error()
+					}
+				}
 			}
 		case 803:
 			if n.preview {
@@ -190,6 +237,77 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 			}
 		case 806:
 			m.details = !m.details
+		case 815:
+			m.headsetTab = !m.headsetTab
+			m.details = false
+			m.dropdown = 0
+			if m.headsetTab {
+				m.headset = mic.LoadHeadset()
+				m.headsetStatus = mic.ReadHeadsetStatus()
+				m.headsetOuts = mic.PhysicalOutputs(mic.Devices(false))
+			}
+		case 816:
+			m.headsetOuts = mic.PhysicalOutputs(mic.Devices(false))
+			n.openMicDropdown(8)
+		case 817:
+			m.headset = mic.LoadHeadset()
+			m.headsetOuts = mic.PhysicalOutputs(mic.Devices(false))
+			if m.headset.Bus != "" {
+				m.headsetMsg = "Kabel virtual IEM siap · " + m.headset.Bus
+				_ = mic.SaveHeadset(m.headset)
+				break
+			}
+			if n.preview || m.headsetBusy {
+				break
+			}
+			m.headsetBusy = true
+			m.headsetMsg = "Mengunduh & memasang kabel virtual IEM (VB-Audio)…"
+			ch := make(chan error, 1)
+			m.headsetInstallCh = ch
+			hwnd := n.hwnd
+			go func() {
+				ch <- mic.InstallIEMCable()
+				if hwnd != 0 {
+					user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
+				}
+			}()
+		case 818:
+			n.openMicDropdown(9)
+		case 819:
+			n.openMicDropdown(10)
+		case 830:
+			n.openMicDropdown(11)
+		case 831:
+			if n.preview {
+				break
+			}
+			m.headset = mic.LoadHeadset()
+			hs := mic.ReadHeadsetStatus()
+			if hs.Active || m.headset.Enabled {
+				if err := mic.DisableHeadset(); err != nil {
+					m.headsetMsg = err.Error()
+				} else {
+					m.headset.Enabled = false
+					m.headsetMsg = "Filter output IEM dimatikan · output Windows dikembalikan."
+				}
+				break
+			}
+			if m.headset.Bus == "" {
+				m.headsetMsg = "Pasang kabel virtual IEM dulu di kartu di atas agar suara IEM bisa disaring."
+				break
+			}
+			if m.headset.Target == "" {
+				m.headsetMsg = "Pilih headset/IEM fisik tujuan terlebih dahulu."
+				break
+			}
+			m.headset.Enabled = true
+			if err := mic.SaveHeadset(m.headset); err != nil {
+				m.headsetMsg = err.Error()
+			} else if err := mic.LaunchHeadset(); err != nil {
+				m.headsetMsg = err.Error()
+			} else {
+				m.headsetMsg = "Mengaktifkan filter output IEM…"
+			}
 		}
 		if m.dropdown == 0 {
 			n.focus = -1
@@ -199,6 +317,7 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 	return true
 }
 func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
+	t := n.tokens()
 	n.layoutMicControls()
 	m := &n.mic
 	s := m.status
@@ -206,156 +325,243 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 		m.pending = time.Time{}
 		m.message = ""
 	}
-	n.text("Mikrofon", 20, 20, 220, 36, 26, true, ink)
-	n.text("Bentuk suara, lalu dengarkan hasilnya", 20, 61, 318, 23, 12, false, muted)
-	saved := n.beginPress(55)
-	n.round(309, 20, 29, 30, 10, card, false)
-	info := "?"
-	if m.details {
-		info = "‹"
-	}
-	n.drawText(info, 309, 20, 29, 30, 14, true, muted, true)
-	n.endPress(saved)
-	if !m.details {
-		saved = n.beginPress(69)
-		fill := card
-		if m.config.SmartVoice {
-			fill = 0xff2f77e8
-		}
-		n.round(252, 20, 49, 30, 10, fill, false)
-		n.drawText("Auto", 252, 20, 49, 30, 11, true, ink, true)
-		n.endPress(saved)
-	}
-	if m.details {
-		n.text("Suara diproses di perangkat ini", 20, 112, 318, 28, 16, true, ink)
-		n.drawText("RNNoise meredam noise secara lokal. Auto memakai deteksi ucapan dan penguatan tetap supaya volume tidak mengejar tiap suku kata. Deep menambah body bass, tanpa mengubah pitch. Belum ada pemisah identitas pembicara.", 20, 154, 318, 120, 13, false, muted, false)
-		n.line(20, 292, 338, 292, card, 1)
-		n.text("Mikrofon untuk aplikasi lain", 20, 310, 318, 27, 16, true, ink)
-		n.drawText("Dengar suara sendiri memutar ke output default Windows. Kirim ke Discord/FiveM memakai VB-CABLE yang sudah terpasang. Pilih CABLE Output atau Senja Microphone sebagai input di aplikasi. Kedua mode tidak berjalan bersamaan.", 20, 352, 318, 110, 13, false, muted, false)
-		n.text("Tekan ‹ untuk kembali", 20, 486, 318, 24, 12, false, muted)
+	if m.headsetTab {
+		n.drawHeadsetTab(ink, muted, card)
 		return
 	}
-	saved = n.beginPress(49)
-	n.round(20, 92, 318, 44, 12, card, false)
+	n.drawFluentHero("Mikrofon", "", ink, muted, false)
+
+	// Card 1: Perangkat input + Level sinyal
+	n.drawFluentCard(24, 72, 690, 96, 12, card, t.line)
+	n.text("Perangkat input", 42, 86, 200, 20, 13, true, ink)
+	saved := n.beginPress(49)
+	n.drawFluentCard(42, 114, 300, 36, 6, t.subtle, t.lineStrong)
 	name := m.config.Input
 	if name == "" {
-		name = "Pilih mikrofon"
+		name = "Mikrofon default Windows"
 	}
-	n.drawDeviceIcon(mic.DeviceKind(name, true), 32, 103, muted)
-	n.text(name, 57, 97, 241, 21, 12, true, ink)
-	caption := fmt.Sprintf("Input · redam latar %d%%", m.config.NoiseReduction)
-	if m.config.SmartVoice {
-		caption = fmt.Sprintf("Auto suara · redam latar %d%%", m.config.NoiseReduction)
-	}
-	if m.config.NeuralSuppression {
-		caption = "RNNoise · filter ucapan"
-		if m.config.SmartVoice {
-			caption = "RNNoise · Auto suara"
-		}
-	}
-	n.text(caption, 57, 117, 240, 15, 10, false, muted)
-	n.text("⌄", 311, 102, 20, 24, 16, false, muted)
+	n.drawText(name, 54, 122, 260, 20, 11, false, ink, false, true)
+	n.drawFluentChevron(324, 132, true, muted)
 	n.endPress(saved)
-	saved = n.beginPress(65)
-	n.round(20, 144, 318, 36, 10, card, false)
+
+	n.text("Level sinyal", 390, 86, 150, 18, 11, false, muted)
+	n.drawText(micDBLabel(m.level.value), 618, 86, 72, 18, 10, true, muted, false, true)
+	n.round(390, 128, 300, 6, 3, t.well, false)
+	levelFrac := micMeterFraction(m.level.value)
+	if levelFrac > 0.01 {
+		n.round(390, 128, max(6, int(300*levelFrac)), 6, 3, 0xe8ffffff, false)
+	}
+
+	// Card 2: Pengaturan suara
+	n.drawFluentCard(24, 182, 366, 224, 12, card, t.line)
+	n.text("Pengaturan suara", 42, 198, 220, 22, 13, true, ink)
 	preset := "Kustom"
 	if index := mic.PresetIndex(m.config); index >= 0 {
 		preset = mic.Presets[index].Name
 	}
-	n.text("Preset suara", 33, 152, 128, 22, 12, true, ink)
-	n.drawPresetIcon(mic.PresetIndex(m.config), 173, 152, muted)
-	n.text(preset, 197, 152, 116, 22, 12, true, ink)
-	n.drawMicChevron(321, 159, muted)
-	n.endPress(saved)
-	label := "Mikrofon nonaktif"
-	if s.Active {
-		label = "Mikrofon aktif"
+	gateVal := fmt.Sprintf("%d dB", m.config.Gate)
+	if m.config.SmartVoice {
+		gateVal = "Otomatis"
 	}
-	n.text(label, 20, 188, 220, 22, 11, true, muted)
-	n.drawText(micDBLabel(m.level.value), 266, 188, 72, 22, 11, true, muted, true)
-	n.drawMicMeter(20, 212, 318, 26, m.level.value, card)
-	for i, label := range []string{"Level input", "Redam saat diam", "Karakter suara", "Volume dengar"} {
-		y := 244 + i*24
-		control := 64
-		value := fmt.Sprintf("%d%%", m.config.InputGain)
-		if i == 1 {
-			control = 50
-			value = fmt.Sprintf("%d dB", m.config.Gate)
-			if m.config.SmartVoice {
-				label = "Gate adaptif"
-				value = "Otomatis"
-				if m.config.NeuralSuppression {
-					label = "Gate ucapan"
-					value = "Otomatis"
-				}
-			}
-		}
-		if i == 2 {
-			control = 51
-			value = "Natural"
-			if m.config.Deep {
-				value = "Bass"
-			}
-		}
-		if i == 3 {
-			control = 68
-			value = fmt.Sprintf("%d%%", m.config.MonitorVolume)
-		}
-		saved = n.beginPress(control)
-		n.text(label, 20, y+3, 190, 21, 12, true, ink)
-		n.drawText(value+"  ⌄", 230, y, 108, 24, 12, true, muted, true)
-		if i < 3 {
-			n.line(20, y+23, 338, y+23, card, 1)
-		}
+	charVal := "Natural"
+	if m.config.Deep {
+		charVal = "Bass"
+	} else if m.config.HeadsetAuto {
+		charVal = "Headset"
+	}
+	voiceRows := []struct {
+		id  int
+		lbl string
+		val string
+	}{
+		{65, "Preset suara", preset},
+		{64, "Level input", fmt.Sprintf("%d%%", m.config.InputGain)},
+		{50, "Gate ucapan", gateVal},
+		{51, "Karakter suara", charVal},
+		{68, "Volume dengar", fmt.Sprintf("%d%%", m.config.MonitorVolume)},
+	}
+	for i, row := range voiceRows {
+		y := 226 + i*36
+		saved = n.beginPress(row.id)
+		n.text(row.lbl, 42, y+4, 150, 20, 11, false, muted)
+		n.drawFluentCard(204, y, 168, 28, 7, t.subtle, t.line)
+		n.drawText(row.val, 214, y+4, 130, 20, 11, true, ink, false, true)
+		n.drawFluentChevron(356, y+14, true, muted)
 		n.endPress(saved)
 	}
+
+	// Card 3: Pemrosesan lokal
+	n.drawFluentCard(406, 182, 308, 224, 12, card, t.line)
+	n.text("Pemrosesan lokal", 424, 198, 220, 22, 13, true, ink)
+	saved = n.beginPress(54)
+	aiSelected := m.aiAvailable && m.config.AIEngine != "rnnoise"
+	liteFill, liteEdge := t.accentSoft, uint32(0x78ffffff)
+	aiFill, aiEdge := t.subtle, t.lineStrong
+	if aiSelected {
+		liteFill, liteEdge = t.subtle, t.lineStrong
+		aiFill, aiEdge = t.accentSoft, uint32(0x78ffffff)
+	}
+	n.drawFluentCard(424, 234, 68, 36, 8, liteFill, liteEdge)
+	n.drawText("Lite", 424, 234, 68, 36, 12, true, ink, true)
+	n.drawFluentCard(502, 234, 68, 36, 8, aiFill, aiEdge)
+	aiInk := ink
+	if !m.aiAvailable {
+		aiInk = muted
+	}
+	n.drawText("AI", 502, 234, 68, 36, 12, true, aiInk, true)
+	if hv := n.hovers[54].value; hv >= 0.02 && n.controlEnabled(54) {
+		hc := uint32(28*hv)<<24 | 0x00ffffff
+		hb := uint32(48*hv)<<24 | 0x00ffffff
+		hx := 424
+		if !aiSelected && m.aiAvailable {
+			hx = 502
+		}
+		n.round(hx, 234, 68, 36, 8, hc, false)
+		n.round(hx, 234, 68, 36, 8, hb, true)
+	}
+	n.endPress(saved)
+
 	saved = n.beginPress(70)
-	n.round(20, 348, 318, 44, 10, card, false)
-	n.drawDeviceIcon("headset", 32, 359, muted)
-	n.text("Dengar suara sendiri", 57, 353, 216, 21, 12, true, ink)
-	n.text("Gunakan headset · ada jeda pemrosesan", 57, 373, 216, 15, 10, false, muted)
+	n.text("Dengar suara sendiri", 424, 290, 200, 20, 11, false, ink)
 	position := 0.0
 	if m.config.Monitor && s.Active {
 		position = 17
 	}
 	n.move(&m.monitorMotion, position)
-	n.round(289, 360, 36, 20, 10, nativeSwitchTrack(m.monitorMotion.value, n.light), false)
-	n.roundFloat(292+float32(m.monitorMotion.value)*13/17, 363, 14, 14, 7, 0xffffffff, false, 1)
+	n.drawFluentSwitch(652, 290, m.monitorMotion.value)
 	n.endPress(saved)
-	saved = n.beginPress(71)
-	n.round(20, 400, 318, 44, 10, card, false)
-	n.drawDeviceIcon("virtual", 32, 411, muted)
-	n.text("Kirim ke Discord/FiveM", 57, 405, 216, 21, 12, true, ink)
-	n.text("Pilih Senja Microphone / CABLE Output", 57, 425, 220, 15, 10, false, muted)
-	position = 0
-	if m.config.Route && s.Active {
-		position = 17
-	}
-	n.move(&m.routeMotion, position)
-	n.round(289, 412, 36, 20, 10, nativeSwitchTrack(m.routeMotion.value, n.light), false)
-	n.roundFloat(292+float32(m.routeMotion.value)*13/17, 415, 14, 14, 7, 0xffffffff, false, 1)
-	n.endPress(saved)
-	message := "Pilih mode dengar atau kirim untuk mulai."
-	if s.Active && (m.config.Monitor || m.config.Route) {
-		message = s.Message
-	}
-	if m.message != "" {
-		message = m.message
-	} else if !s.Active && s.Message != "" && s.Message != "Mikrofon belum aktif" && s.Message != "Mikrofon dihentikan" {
-		message = s.Message
-	}
-	n.drawText(message, 20, 452, 318, 32, 11, false, muted, false)
-	n.text("Monitor: output default · Rute: VB-CABLE", 20, 490, 318, 20, 10, false, muted)
+
+	n.text("Rute Discord / FiveM\nMemerlukan VB-CABLE.", 424, 336, 260, 36, 10, false, muted)
 	n.drawMicDropdown(ink, muted)
 }
+func (n *nativeGlassPanel) drawHeadsetTab(ink, muted, card uint32) {
+	t := n.tokens()
+	n.applyHeadsetInstall()
+	m := &n.mic
+	hs := m.headsetStatus
+	n.drawFluentHero("Headset", "", ink, muted, false)
+
+	// Card 1: Filter audio headset
+	saved := n.beginPress(79)
+	n.drawFluentCard(24, 72, 690, 72, 12, card, t.line)
+	n.text("Filter audio headset", 42, 86, 400, 22, 13, true, ink)
+	n.text("Saring audio game, musik, dan panggilan melalui headset.", 42, 112, 500, 18, 10, false, muted)
+	pos := 0.0
+	if hs.Active || m.headset.Enabled {
+		pos = 17
+	}
+	n.move(&m.headsetMotion, pos)
+	n.drawFluentSwitch(652, 98, m.headsetMotion.value)
+	n.endPress(saved)
+
+	// Card 2: Perangkat output + Pasang kabel audio virtual
+	n.drawFluentCard(24, 158, 690, 100, 12, card, t.line)
+	n.text("Perangkat output", 42, 172, 300, 20, 13, true, ink)
+	saved = n.beginPress(74)
+	n.drawFluentCard(42, 204, 360, 38, 6, t.subtle, t.lineStrong)
+	targetName := m.headset.Target
+	if targetName == "" {
+		targetName = "Headset default Windows"
+	}
+	n.drawText(targetName, 54, 213, 320, 20, 11, false, ink, false, true)
+	n.drawFluentChevron(384, 223, true, muted)
+	n.endPress(saved)
+
+	saved = n.beginPress(75)
+	n.drawFluentCard(416, 204, 280, 38, 6, t.subtle, t.lineStrong)
+	btnText := "Pasang kabel audio virtual"
+	if m.headset.Bus != "" {
+		btnText = "Kabel virtual siap"
+	} else if m.headsetBusy {
+		btnText = "Memasang kabel virtual…"
+	}
+	n.drawText(btnText, 416, 204, 280, 38, 11, true, ink, true)
+	n.endPress(saved)
+
+	// Card 3: Karakter suara, Kekuatan filter, Volume output
+	n.drawFluentCard(24, 270, 690, 118, 12, card, t.line)
+	modeLabel := "Jernih"
+	switch m.headset.Mode {
+	case "voice":
+		modeLabel = "Fokus Suara"
+	case "warm":
+		modeLabel = "Halus"
+	case "natural":
+		modeLabel = "Natural"
+	}
+	rows := []struct {
+		id    int
+		label string
+		val   string
+	}{
+		{76, "Karakter suara", modeLabel},
+		{77, "Kekuatan filter", fmt.Sprintf("%d%%", m.headset.Strength)},
+		{78, "Volume output", fmt.Sprintf("%d%%", m.headset.Volume)},
+	}
+	for i, r := range rows {
+		y := 282 + i*34
+		saved = n.beginPress(r.id)
+		n.text(r.label, 42, y+4, 220, 20, 11, false, muted)
+		n.drawFluentCard(510, y, 186, 28, 7, t.subtle, t.line)
+		n.drawText(r.val, 520, y+4, 144, 20, 11, true, ink, false, true)
+		n.drawFluentChevron(680, y+14, true, muted)
+		n.endPress(saved)
+	}
+
+	n.text("Kabel audio virtual diperlukan. Saat filter mati, output Windows dipulihkan.", 24, 398, 690, 20, 10, false, muted)
+	n.drawMicDropdown(ink, muted)
+}
+
+func (n *nativeGlassPanel) applyHeadsetInstall() bool {
+	m := &n.mic
+	if m.headsetInstallCh == nil {
+		return false
+	}
+	select {
+	case err := <-m.headsetInstallCh:
+		m.headsetInstallCh = nil
+		m.headsetBusy = false
+		m.headset = mic.LoadHeadset()
+		m.headsetOuts = mic.PhysicalOutputs(mic.Devices(false))
+		if err != nil {
+			m.headsetMsg = err.Error()
+		} else if m.headset.Bus != "" {
+			m.headsetMsg = "Kabel virtual IEM siap — " + m.headset.Bus
+		} else {
+			m.headsetMsg = "Driver VB-Audio terpasang; restart Windows jika perangkat virtual belum muncul."
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func (n *nativeGlassPanel) pollMic() bool {
+	installChanged := n.applyHeadsetInstall()
 	previous := n.mic.status
 	n.mic.status = mic.ReadStatus()
 	s := n.mic.status
 	if previous.Active && !s.Active {
 		n.mic.config = mic.Load()
 	}
-	changed := s.Active != previous.Active || micMeterBin(s.Level) != micMeterBin(previous.Level) || s.Message != previous.Message
+	prevHS := n.mic.headsetStatus
+	if n.mic.headsetTab || n.mic.headset.Enabled {
+		n.mic.headsetStatus = mic.ReadHeadsetStatus()
+	}
+	hs := n.mic.headsetStatus
+	if prevHS.Active && !hs.Active {
+		n.mic.headset = mic.LoadHeadset()
+	}
+	hsLevel := float64(hs.Level)
+	if !hs.Active {
+		hsLevel = 0
+	}
+	if !n.mic.headsetLevel.ready {
+		n.mic.headsetLevel.set(0, time.Now(), true)
+	}
+	n.mic.headsetLevel.set(hsLevel, time.Now(), true)
+	changed := installChanged || s.Active != previous.Active || micMeterBin(s.Level) != micMeterBin(previous.Level) || s.Message != previous.Message || s.Engine != previous.Engine ||
+		hs.Active != prevHS.Active || micMeterBin(hs.Level) != micMeterBin(prevHS.Level) || hs.Message != prevHS.Message
 	if !n.mic.pending.IsZero() && time.Since(n.mic.pending) > 5*time.Second {
 		changed = true
 	}
@@ -366,7 +572,7 @@ func (n *nativeGlassPanel) pollMic() bool {
 	if !n.mic.level.ready {
 		n.mic.level.set(0, time.Now(), true)
 	}
-	// Meter telemetry already arrives at 20Hz. Do not launch a 120Hz full
+	// Meter telemetry is sampled at 10Hz. Do not launch a 120Hz full
 	// layered-window animation for each audio peak; controls keep their own
 	// smooth hover/switch/navigation animations.
 	n.mic.level.set(level, time.Now(), true)

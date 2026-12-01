@@ -22,9 +22,15 @@ func windowProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 	switch message {
 	case wmApp + 81:
 		return 1
-	case wmResources:
+	case wmResources, wmResourcesApp:
 		if !shuttingDown && resourceManager != nil {
-			resourceManager.Reload(wParam == 1)
+			if message == wmResourcesApp {
+				if resourceManager.TrimApp(uint32(wParam), uint64(lParam)) {
+					return 1
+				}
+			} else if resourceManager.Reload(wParam == 1) {
+				return 1
+			}
 		}
 		return 0
 	case wmApp + 70:
@@ -66,12 +72,16 @@ func windowProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 		return uintptr(updatestate.Encode(updatePhase, updateAvailable))
 	case wmUpdateWorkerDone:
 		updateRunning = false
+		wasCheckOnly := updateCheckOnly
 		if wParam != 0 {
 			setUpdatePhase(5)
 			restorePendingUpdate()
-		} else if updateBackground {
+		} else if updateBackground || wasCheckOnly {
 			updateAutoChecked = true
 			restoreUpdateCache()
+			if wasCheckOnly && updatePhase == 1 {
+				setUpdatePhase(4)
+			}
 		}
 		if wParam != 0 {
 			nextUpdateCheck(30 * time.Minute)
@@ -79,6 +89,7 @@ func windowProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 			nextUpdateCheck(6 * time.Hour)
 		}
 		updateBackground = false
+		updateCheckOnly = false
 		if wParam == 0 {
 			postMessageW.Call(hwnd, wmApp+70, 0, 0)
 		}

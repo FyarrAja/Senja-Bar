@@ -48,7 +48,7 @@ func TestMaterialHostUsesRoundedBlurAndSeparateAlphaSurface(t *testing.T) {
 	if kind, _, _ := user32.NewProc("GetWindowRgn").Call(hwnd, region); kind != 3 {
 		t.Fatal("blur host must have a rounded, nonrectangular region")
 	}
-	if inside, _, _ := gdi32.NewProc("PtInRegion").Call(region, 1, 1); inside != 0 {
+	if inside, _, _ := gdi32.NewProc("PtInRegion").Call(region, 0, 0); inside != 0 {
 		t.Fatal("blur must not leak through the transparent outer corner")
 	}
 	if inside, _, _ := gdi32.NewProc("PtInRegion").Call(region, 24, 24); inside == 0 {
@@ -58,5 +58,29 @@ func TestMaterialHostUsesRoundedBlurAndSeparateAlphaSurface(t *testing.T) {
 	alive, _, _ := user32.NewProc("IsWindow").Call(hwnd)
 	if alive != 0 {
 		t.Fatal("material host leaked after closing")
+	}
+}
+
+func TestMicPollingDoesNotRepaintFasterThanTenHertz(t *testing.T) {
+	if micPollIntervalMS < 100 {
+		t.Fatalf("mic meter poll interval is %d ms, want at least 100 ms", micPollIntervalMS)
+	}
+}
+
+func TestSoftBackdropSyncOnlyWhenGeometryOrVisibilityChanges(t *testing.T) {
+	backdrop := nativeLiveBackdrop{hwnd: 1}
+	p := point{x: 120, y: 80}
+	if !backdrop.needsSync(p, 380, 540, true) {
+		t.Fatal("first visible placement must synchronize")
+	}
+	backdrop.rememberSync(p, 380, 540, true)
+	if backdrop.needsSync(p, 380, 540, true) {
+		t.Fatal("unchanged visible backdrop must not be repositioned")
+	}
+	if !backdrop.needsSync(point{x: 121, y: 80}, 380, 540, true) {
+		t.Fatal("position change must synchronize")
+	}
+	if !backdrop.needsSync(p, 380, 540, false) {
+		t.Fatal("visibility change must synchronize")
 	}
 }

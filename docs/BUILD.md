@@ -13,6 +13,8 @@ cargo test --manifest-path rust/senja-updater/Cargo.toml --locked
 
 `package-release.ps1` generates executable metadata, validates dependency hashes, and writes Senja-Bar.exe, the portable ZIP and SHA256SUMS.txt under dist/. Tagged GitHub builds publish these assets plus the matching TranslucentTB source archive.
 
+For a local DeepFilterNet3 microphone build, run `./build.ps1 -BuildDeepFilter` from PowerShell. The helper pins upstream DeepFilterNet v0.5.6 to commit `978576aa8400552a4ce9730838c635aa30db5e61`, verifies the model hash, builds Senja's Rust PCM bridge, and copies the DLL, model and licenses beside `Senja.exe`. A plain `./build.ps1` reuses local AI assets already in `native/bin`. This is a local test path; the release packaging script still produces the established RNNoise package until the AI build is validated for release. On the Mic page, **AI** selects DeepFilterNet3 and **Lite** selects RNNoise. The active processor is reported by the microphone worker.
+
 The checked-in `native/bin/SenjaNoise.dll` is required for microphone processing; packaging validates its SHA-256 against `docs/RNNOISE-DEPENDENCY.json`. No virtual microphone is installed. To rebuild from included source/model data with Zig 0.15.2:
 
 ```powershell

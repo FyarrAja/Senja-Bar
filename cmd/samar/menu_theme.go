@@ -147,32 +147,72 @@ func paintMenuCheck(dc uintptr, x, y int32) {
 }
 
 func paintThemedMenuRow(dc uintptr, row *menuRow, bounds rect, selected bool) {
-	paintMenuBackdrop(dc, bounds)
+	dark := !systemAppsUseLightTheme()
+	bg := uint32(0xf3f5f8)
+	headerBg := uint32(0xffffff)
+	dividerColor := uint32(0xe1e4e8)
+	ink := uint32(0x1b1b1b)
+	muted := uint32(0x5e646e)
+	disabledInk := uint32(0x9ca3af)
+	hoverFill := uint32(0xe5e7eb)
+	exitHover := uint32(0xfee2e2)
+	exitInk := uint32(0xc42b1c)
+	accent := uint32(0x0067c0)
+	accentInk := uint32(0xffffff)
+	accentSub := uint32(0xe0f2fe)
+	switchOff := uint32(0xd1d5db)
+	switchThumbOff := uint32(0x5e646e)
+	if dark {
+		bg = 0x202226
+		headerBg = 0x272a30
+		dividerColor = 0x353942
+		ink = 0xffffff
+		muted = 0xa3acb9
+		disabledInk = 0x6b7280
+		hoverFill = 0x31353d
+		exitHover = 0x3b2428
+		exitInk = 0xff99a4
+		accent = 0x60cdff
+		accentInk = 0x001926
+		accentSub = 0x0b3b54
+		switchOff = 0x3a3f48
+		switchThumbOff = 0xd1d5db
+	}
+	paintMenuFill(dc, bounds, bg, 0)
 	l, t, r, b := bounds.left, bounds.top, bounds.right, bounds.bottom
 	if row.kind == "divider" {
 		y := (t + b) / 2
-		paintMenuFill(dc, rect{l + menuPx(16), y, r - menuPx(16), y + menuPx(1)}, 0xb6c9dc, 0)
+		paintMenuFill(dc, rect{l + menuPx(14), y, r - menuPx(14), y + menuPx(1)}, dividerColor, 0)
 		return
 	}
 	if row.kind == "brand" {
+		paintMenuFill(dc, bounds, headerBg, 0)
+		paintMenuFill(dc, rect{l, b - menuPx(1), r, b}, dividerColor, 0)
 		if menuBrandIcon != 0 {
 			menuDrawIcon.Call(dc, uintptr(l+menuPx(20)), uintptr(t+menuPx(22)), menuBrandIcon, uintptr(menuPx(30)), uintptr(menuPx(30)), 0, 0, 3)
 		}
-		paintMenuText(dc, "Senja", rect{l + menuPx(64), t + menuPx(15), r - menuPx(16), t + menuPx(40)}, 20, 600, 0x0f172a)
-		paintMenuText(dc, row.detail, rect{l + menuPx(64), t + menuPx(40), r - menuPx(16), t + menuPx(59)}, 12, 400, 0x334a64)
+		paintMenuText(dc, "Senja", rect{l + menuPx(62), t + menuPx(15), r - menuPx(16), t + menuPx(40)}, 19, 600, ink)
+		paintMenuText(dc, row.detail, rect{l + menuPx(62), t + menuPx(40), r - menuPx(16), t + menuPx(59)}, 12, 400, muted)
 		return
 	}
 	if row.active && row.kind == "style" {
-		paintMenuFill(dc, rect{l + menuPx(8), t + menuPx(2), r - menuPx(8), b - menuPx(2)}, 0x2563eb, menuPx(24))
+		paintMenuFill(dc, rect{l + menuPx(8), t + menuPx(2), r - menuPx(8), b - menuPx(2)}, accent, menuPx(8))
 	} else if selected && !row.disabled {
-		paintMenuFill(dc, rect{l + menuPx(8), t + menuPx(2), r - menuPx(8), b - menuPx(2)}, 0xe5f0fa, menuPx(24))
+		fill := hoverFill
+		if row.kind == "exit" {
+			fill = exitHover
+		}
+		paintMenuFill(dc, rect{l + menuPx(8), t + menuPx(2), r - menuPx(8), b - menuPx(2)}, fill, menuPx(8))
 	}
-	color := uint32(0x172b45)
+	color := ink
+	if row.kind == "exit" {
+		color = exitInk
+	}
 	if row.active && row.kind == "style" {
-		color = 0xffffff
+		color = accentInk
 	}
 	if row.disabled {
-		color = 0x465c74
+		color = disabledInk
 	}
 	left := l + menuPx(20)
 	textRight := r - menuPx(20)
@@ -180,23 +220,33 @@ func paintThemedMenuRow(dc uintptr, row *menuRow, bounds rect, selected bool) {
 		textRight = r - menuPx(58)
 	}
 	if row.detail == "" {
-		paintMenuText(dc, row.label, rect{left, t, textRight, b}, 14, 400, color)
+		paintMenuText(dc, row.label, rect{left, t, textRight, b}, 13, 500, color)
 	} else {
-		paintMenuText(dc, row.label, rect{left, t + menuPx(7), textRight, t + menuPx(27)}, 14, 600, color)
-		detailColor := uint32(0x334a64)
+		paintMenuText(dc, row.label, rect{left, t + menuPx(7), textRight, t + menuPx(27)}, 13, 600, color)
+		detailColor := muted
 		if row.active {
-			detailColor = 0xe6efff
+			detailColor = accentSub
 		}
-		paintMenuText(dc, row.detail, rect{left, t + menuPx(28), textRight, b - menuPx(5)}, 12, 400, detailColor)
+		if row.disabled {
+			detailColor = disabledInk
+		}
+		paintMenuText(dc, row.detail, rect{left, t + menuPx(28), textRight, b - menuPx(5)}, 11, 400, detailColor)
 	}
 	if row.kind == "style" && row.active {
-		paintMenuCheck(dc, r-menuPx(37), (t+b)/2)
+		pen, _, _ := menuPen.Call(0, uintptr(menuPx(2)), menuColor(accentInk))
+		old, _, _ := menuSelect.Call(dc, pen)
+		cx, cy := r-menuPx(37), (t+b)/2
+		menuMove.Call(dc, uintptr(cx), uintptr(cy), 0)
+		menuLine.Call(dc, uintptr(cx+menuPx(4)), uintptr(cy+menuPx(4)))
+		menuLine.Call(dc, uintptr(cx+menuPx(11)), uintptr(cy-menuPx(4)))
+		menuSelect.Call(dc, old)
+		deleteObject.Call(pen)
 	}
 	if row.kind == "toggle" {
 		x, y := r-menuPx(51), (t+b-menuPx(18))/2
-		fill, dot := uint32(0x8196ac), uint32(0xffffff)
+		fill, dot := switchOff, switchThumbOff
 		if row.active {
-			fill, dot = 0x2563eb, 0xffffff
+			fill, dot = accent, accentInk
 		}
 		paintMenuFill(dc, rect{x, y, x + menuPx(32), y + menuPx(18)}, fill, menuPx(18))
 		dotX := x + menuPx(3)
@@ -251,7 +301,7 @@ func showThemedTrayMenu(hwnd syscall.Handle, cfg *config) {
 			menuDPI = int32(dpi)
 		}
 	}
-	brush, _, _ := menuBrush.Call(menuColor(0xd4e4f1))
+	brush, _, _ := menuBrush.Call(menuColor(0x1f2227))
 	defer deleteObject.Call(brush)
 	info := nativeMenuInfo{size: uint32(unsafe.Sizeof(nativeMenuInfo{})), mask: 2 | 0x10, style: 0x80000000, background: brush}
 	menuSetInfo.Call(menu, uintptr(unsafe.Pointer(&info)))

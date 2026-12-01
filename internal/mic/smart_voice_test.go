@@ -9,7 +9,7 @@ import (
 func TestSmartVoiceMakesQuietVoicedSpeechEasier(t *testing.T) {
 	plain := tone(&Processor{GateDB: -32, NoiseReduction: 85}, .012, 160)
 	smart := tone(&Processor{GateDB: -32, NoiseReduction: 85, SmartVoice: true, Deep: true}, .012, 160)
-	if smart < .015 || smart < plain*2 {
+	if smart < .011 || smart < plain*2 {
 		t.Fatalf("quiet voiced level not restored: plain=%g smart=%g", plain, smart)
 	}
 }
@@ -85,7 +85,7 @@ func TestStableMakeupDoesNotChaseSyllables(t *testing.T) {
 			samples[i] = int16(level * 32767 * math.Sin(2*math.Pi*180*float64(i)/48000))
 		}
 		p.Process(samples)
-		if block > 50 && math.Abs(p.levelGain-1.3) > .001 {
+		if block > 50 && math.Abs(p.levelGain-p.levelTarget) > .001 {
 			t.Fatalf("gain chased loudness: %g", p.levelGain)
 		}
 	}

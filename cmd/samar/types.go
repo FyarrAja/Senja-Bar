@@ -71,7 +71,10 @@ type config struct {
 	autoUpdate  bool
 	autoInstall bool
 	blurRadius  float32
-	rounded     bool
+	rounded      bool
+	bgImage      string
+	wallhavenKey string
+	language     string
 }
 
 type stringsTable struct {

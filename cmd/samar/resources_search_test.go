@@ -22,11 +22,12 @@ func TestResourceSearchKeepsOriginalRowsAndSelections(t *testing.T) {
 		t.Fatal("clear did not restore list")
 	}
 	n := nativeGlassPanel{resourcePage: true, resources: r}
-	if n.controlAt(440, 192) != 25 {
+	n.layoutResourceControls()
+	if n.controlAt(testContentX(300), testContentY(135)) != 25 {
 		t.Fatal("empty search should focus field")
 	}
 	n.resources.setQuery("notes")
-	if n.controlAt(440, 192) != 26 || n.controlEnabled(13) || n.controlEnabled(19) {
+	if n.controlAt(testContentX(425), testContentY(135)) != 26 || n.controlEnabled(13) || n.controlEnabled(19) {
 		t.Fatal("filtered hit targets/page bounds wrong")
 	}
 }

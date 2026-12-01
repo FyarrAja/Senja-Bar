@@ -172,7 +172,7 @@ func watchPopupOutsideClicks(hwnd uintptr) func() {
 	callback := syscall.NewCallback(func(code int32, message, data uintptr) uintptr {
 		if code >= 0 && (message == 0x0201 || message == 0x0204 || message == 0x0207 || message == 0x020b) {
 			position := *(*point)(unsafe.Pointer(data))
-			if !popupContainsPoint(cssPopupBounds, position) {
+			if !isBgPickerOpen() && !popupContainsPoint(cssPopupBounds, position) {
 				postMessageW.Call(hwnd, wmClose, 1, 0)
 			}
 		}
@@ -199,6 +199,9 @@ func watchTrayOverflow(hwnd, overflow uintptr) func() {
 	}
 	callback := syscall.NewCallback(func(_ uintptr, event uint32, window uintptr, object, child int32, _ uint32, _ uint32) uintptr {
 		if window == overflow && (object == 0 || object == -4) && child == 0 && (event == 0x8001 || event == 0x8003 || event == 0x8017) {
+			if isBgPickerOpen() {
+				return 0
+			}
 			// Applying a material can hide Explorer's overflow as a side effect.
 			// A click inside Senja must not dismiss the mode chooser.
 			if event == 0x8003 && suppressOverflowHide(time.Now().Before(cssCommandGrace), pointerInsideCSSPopup()) {

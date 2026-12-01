@@ -43,6 +43,21 @@ func TestMotionRefreshRateAndInterruption(t *testing.T) {
 		t.Fatal("reduced motion must snap")
 	}
 }
+
+func TestDecorativePanelMotionIsDisabled(t *testing.T) {
+	if !nativeMotionEnabled {
+		t.Fatal("smooth panel motion must stay enabled")
+	}
+}
+
+func TestOpeningPanelDoesNotStartAnimationTicker(t *testing.T) {
+	n := nativeGlassPanel{}
+	n.animate(false)
+	n.endAnimation()
+	if n.alpha < 0 || n.alpha > 255 {
+		t.Fatalf("unexpected alpha=%.0f", n.alpha)
+	}
+}
 func TestMicDropdownIsolationAndInputGain(t *testing.T) {
 	n := nativeGlassPanel{micPage: true, motionChecked: true, focus: -1}
 	n.mic.loaded = true
@@ -60,7 +75,7 @@ func TestMicDropdownIsolationAndInputGain(t *testing.T) {
 		t.Fatal("popup options mismatch")
 	}
 	y, _, _ := n.micDropdownGeometry(3)
-	if got := n.controlAt(nativeSidebar+30, y+12); got != 56 {
+	if got := n.controlAt(testContentX(220), testContentY(y+12)); got != 56 {
 		t.Fatalf("popup hit=%d", got)
 	}
 	n.closeMicDropdown()

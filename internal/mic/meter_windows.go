@@ -15,6 +15,7 @@ type meterData struct {
 	Version, Sequence, Active, Level uint32
 	Updated                          int64
 	Kind                             uint32
+	Engine                           uint32
 }
 type levelMeter struct{ handle, view uintptr }
 
@@ -25,7 +26,7 @@ var meterReader struct {
 }
 
 func openMeter(write bool) levelMeter {
-	name, _ := syscall.UTF16PtrFromString("Local\\Senja.Mic.Level.v2")
+	name, _ := syscall.UTF16PtrFromString("Local\\Senja.Mic.Level.v3")
 	var h uintptr
 	access := uintptr(4)
 	if write {
@@ -64,7 +65,7 @@ func (m levelMeter) publish(s Status) {
 	}
 	p := (*meterData)(unsafe.Pointer(m.view))
 	atomic.AddUint32(&p.Sequence, 1)
-	atomic.StoreUint32(&p.Version, 2)
+	atomic.StoreUint32(&p.Version, 3)
 	active := uint32(0)
 	if s.Active {
 		active = 1
@@ -72,6 +73,7 @@ func (m levelMeter) publish(s Status) {
 	atomic.StoreUint32(&p.Active, active)
 	atomic.StoreUint32(&p.Level, uint32(max(0, min(100, s.Level))))
 	atomic.StoreUint32(&p.Kind, meterMessageKind(s.Message))
+	atomic.StoreUint32(&p.Engine, meterEngineKind(s.Engine))
 	atomic.StoreInt64(&p.Updated, s.Updated.UnixNano())
 	atomic.AddUint32(&p.Sequence, 1)
 }
@@ -93,11 +95,36 @@ func readMeter() (Status, bool) {
 		version := atomic.LoadUint32(&p.Version)
 		s := Status{Active: atomic.LoadUint32(&p.Active) != 0, Level: int(atomic.LoadUint32(&p.Level)), Updated: time.Unix(0, atomic.LoadInt64(&p.Updated)), Message: "Uji mic aktif · pemrosesan lokal Senja"}
 		s.Message = meterKindMessage(atomic.LoadUint32(&p.Kind))
-		if seq == atomic.LoadUint32(&p.Sequence) && version == 2 && s.Active && time.Since(s.Updated) < time.Second {
+		s.Engine = meterKindEngine(atomic.LoadUint32(&p.Engine))
+		if seq == atomic.LoadUint32(&p.Sequence) && version == 3 && s.Active && time.Since(s.Updated) < time.Second {
 			return s, true
 		}
 	}
 	return Status{}, false
+}
+func meterEngineKind(engine string) uint32 {
+	switch engine {
+	case "RNNoise":
+		return 1
+	case "DeepFilterNet3":
+		return 2
+	case "DSP":
+		return 3
+	default:
+		return 0
+	}
+}
+func meterKindEngine(kind uint32) string {
+	switch kind {
+	case 1:
+		return "RNNoise"
+	case 2:
+		return "DeepFilterNet3"
+	case 3:
+		return "DSP"
+	default:
+		return ""
+	}
 }
 
 var activeMeterMessages = []string{

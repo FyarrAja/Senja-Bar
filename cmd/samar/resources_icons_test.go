@@ -166,8 +166,10 @@ func testIconCoverage(t *testing.T) {
 
 func TestResourcePageHitTargetsAndFocus(t *testing.T) {
 	n := nativeGlassPanel{resourcePage: true}
+	n.syncSidebarBoxes()
+	n.layoutResourceControls()
 	n.resources.rows = []resourceRow{{path: "notes.exe"}}
-	if n.controlAt(169, 231) != 12 || n.controlAt(55, 173) != 11 {
+	if n.controlAt(testContentX(40), testContentY(resourceRowY+20)) != 12 || n.controlAt(60, testContentY(90)) != 11 {
 		t.Fatal("sidebar/list hit mapping")
 	}
 	if n.controlEnabled(0) || n.controlEnabled(13) || n.controlEnabled(22) {

@@ -24,6 +24,7 @@ type Snapshot struct {
 	Model, CPU, GPU, PowerPlan, Battery string
 	RAMTotalGB, RAMFreeGB               float64
 	CPULoad                             float64
+	SenjaCPULoad                        *float64
 	Volumes                             []Volume
 	Updated                             time.Time
 	Error                               string
@@ -63,7 +64,7 @@ func Run(ctx context.Context, key string) (string, error) {
 }
 
 func Open(target string) error {
-	allowed := map[string]string{"storage": "ms-settings:storagesense", "cleanup": "cleanmgr.exe", "power": "powercfg.cpl", "game": "ms-settings:gaming-gamemode", "gpu": "ms-settings:display-advancedgraphics", "network-settings": "ms-settings:network-status"}
+	allowed := map[string]string{"storage": "ms-settings:storagesense", "cleanup": "cleanmgr.exe", "power": "powercfg.cpl", "game": "ms-settings:gaming-gamemode", "gpu": "ms-settings:display-advancedgraphics", "network-settings": "ms-settings:network-status", "mdm-install": "https://github.com/anefzaoui/misterdownloadmanager/releases/latest"}
 	value, ok := allowed[target]
 	if !ok {
 		return fmt.Errorf("alat tidak dikenal")

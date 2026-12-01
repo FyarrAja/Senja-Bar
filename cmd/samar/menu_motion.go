@@ -3,13 +3,11 @@
 package main
 
 import (
-	"encoding/json"
 	"math"
-	"os"
-	"path/filepath"
 	"time"
-	"unsafe"
 )
+
+const nativeMotionEnabled = true
 
 // Analytic critical damping preserves velocity on interruption and is frame-rate independent.
 type nativeMotion struct {
@@ -46,24 +44,7 @@ func (m *nativeMotion) advance(now time.Time, frequency float64) bool {
 	return true
 }
 func (n *nativeGlassPanel) reduceMotion() bool {
-	if !n.motionChecked {
-		enabled := uint32(1)
-		user32.NewProc("SystemParametersInfoW").Call(0x1042, 0, uintptr(unsafe.Pointer(&enabled)), 0)
-		n.motionReduced = enabled == 0
-		// Follow Windows unless the user explicitly opts in to a Senja motion mode.
-		var preference struct{ Motion string }
-		data, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "Senja", "ui.json"))
-		if err == nil && json.Unmarshal(data, &preference) == nil {
-			if preference.Motion == "smooth" {
-				n.motionReduced = false
-			}
-			if preference.Motion == "reduced" {
-				n.motionReduced = true
-			}
-		}
-		n.motionChecked = true
-	}
-	return n.motionReduced
+	return !nativeMotionEnabled
 }
 func (n *nativeGlassPanel) move(m *nativeMotion, target float64) {
 	if m.ready && m.target == target {
@@ -79,13 +60,17 @@ func (n *nativeGlassPanel) move(m *nativeMotion, target float64) {
 	}
 }
 func (n *nativeGlassPanel) advanceMotion(now time.Time) bool {
-	active := n.navMotion.advance(now, 28)
+	active := n.navMotion.advance(now, 16)
+	active = n.pageReveal.advance(now, 14) || active
 	active = n.tabMotion.advance(now, 30) || active
 	active = n.mic.reveal.advance(now, 36) || active
 	active = n.mic.monitorMotion.advance(now, 32) || active
-	active = n.mic.routeMotion.advance(now, 32) || active
+	active = n.bgGalleryScroll.advance(now, 14) || active
+	active = n.resourceScroll.advance(now, 14) || active
+	active = n.aboutScroll.advance(now, 14) || active
+	active = n.closePromptMotion.advance(now, 18) || active
 	for i := range n.hovers {
-		active = n.hovers[i].advance(now, 40) || active
+		active = n.hovers[i].advance(now, 22) || active
 	}
 	return active
 }
@@ -103,15 +88,30 @@ func (n *nativeGlassPanel) updateHover(index int) {
 	}
 }
 func (n *nativeGlassPanel) drawHover() {
+	t := n.tokens()
+	alphaMax := 30.
+	borderMax := 52.
+	rgb := uint32(0x00ffffff)
+	if !t.dark {
+		alphaMax = 14.
+		borderMax = 28.
+		rgb = 0x00000000
+	}
 	for i := range n.hovers {
+		if i == 4 || i == 5 || i == 9 || i == 20 || i == 21 || i == 54 || i == 70 || i == 79 {
+			continue
+		}
 		if !n.controlEnabled(i) || n.hovers[i].value < .02 {
 			continue
 		}
 		b := nativeControlBoxes[i]
-		color := uint32(12*n.hovers[i].value)<<24 | 0x00ffffff
-		if n.light {
-			color = uint32(8*n.hovers[i].value) << 24
+		r := min(10, b[3]/2)
+		if b[3] >= 70 {
+			r = 12
 		}
-		n.round(b[0], b[1], b[2], b[3], min(12, b[3]/2), color, false)
+		color := uint32(alphaMax*n.hovers[i].value)<<24 | rgb
+		borderColor := uint32(borderMax*n.hovers[i].value)<<24 | rgb
+		n.round(b[0], b[1], b[2], b[3], r, color, false)
+		n.round(b[0], b[1], b[2], b[3], r, borderColor, true)
 	}
 }

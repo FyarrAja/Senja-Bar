@@ -3,104 +3,93 @@
 package main
 
 import (
+	"math"
 	"time"
-	"unsafe"
 )
 
-const resourceLoaderTimer = 0x5255
-const cubeLoaderDuration = 1200 * time.Millisecond
-
-var cubeLoaderMatrix = [5]string{"00100", "01110", "10101", "11011", "01110"}
-
-// CSS 'ease' timing, used between the supplied dot keyframes.
-func cubeLoaderEase(x float64) float64 {
-	if x <= 0 {
-		return 0
-	}
-	if x >= 1 {
-		return 1
-	}
-	lo, hi := 0., 1.
-	for i := 0; i < 12; i++ {
-		t := (lo + hi) / 2
-		if .75*t-.75*t*t+t*t*t < x {
-			lo = t
-		} else {
-			hi = t
-		}
-	}
-	t := (lo + hi) / 2
-	return .3*t + 2.4*t*t - 1.7*t*t*t
+var cubeLoaderMatrix = [5]string{
+	"00100",
+	"01110",
+	"10101",
+	"11011",
+	"01110",
 }
-func cubeDotFrame(elapsed time.Duration, row, col int) (opacity, scale float64) {
-	active := cubeLoaderMatrix[row][col] == '1'
-	opacity, scale = .08, .75
-	if active {
-		opacity, scale = .15, .8
-	}
-	elapsed -= time.Duration(row*5+col) * 40 * time.Millisecond
-	if elapsed < 0 {
-		return
-	}
-	phase := float64(elapsed%cubeLoaderDuration) / float64(cubeLoaderDuration)
-	mix := func(a, b, t float64) float64 { return a + (b-a)*cubeLoaderEase(t) }
-	if active {
-		switch {
-		case phase < .2:
-			opacity, scale = mix(.15, 1, phase/.2), mix(.8, 1.2, phase/.2)
-		case phase < .6:
-			opacity, scale = mix(1, .35, (phase-.2)/.4), mix(1.2, .95, (phase-.2)/.4)
-		default:
-			opacity, scale = mix(.35, .15, (phase-.6)/.4), mix(.95, .8, (phase-.6)/.4)
-		}
-	} else {
-		if phase > .5 {
-			phase = 1 - phase
-		}
-		opacity, scale = mix(.08, .22, phase*2), mix(.75, .9, phase*2)
-	}
-	return
-}
+
 func (n *nativeGlassPanel) resourceLoaderVisible() bool {
-	return n.resourcePage && !n.resources.config.AllBackground && n.resources.loading && !n.closing
+	return n.resourcePage && n.resources.loading && !n.closing
 }
+
 func (n *nativeGlassPanel) syncResourceLoader() {
 	if n.hwnd == 0 {
 		return
 	}
 	if n.resourceLoaderVisible() {
-		user32.NewProc("SetTimer").Call(n.hwnd, resourceLoaderTimer, 16, 0)
+		user32.NewProc("SetTimer").Call(n.hwnd, 0x4c44, 33, 0)
 	} else {
-		user32.NewProc("KillTimer").Call(n.hwnd, resourceLoaderTimer)
+		user32.NewProc("KillTimer").Call(n.hwnd, 0x4c44)
 	}
 }
 
-// Native equivalent of the supplied 6px dot / 4px gap / orbit demo.
+func (n *nativeGlassPanel) resourceLoaderCenter() (float32, float32) {
+	return float32(resourceListX + resourceListWidth/2), float32(resourceRowY + 2*resourceRowHeight)
+}
+
+// drawResourceCubeLoader renders the 5x5 AbstractCubeIsometricLoader in GDI+.
 func (n *nativeGlassPanel) drawResourceCubeLoader(ink uint32) {
-	elapsed := time.Since(n.resources.loadingStarted)
-	if n.resources.loadingStarted.IsZero() {
-		elapsed = 0
-	}
-	var brush uintptr
-	if nativeG("GdipCreateSolidFill", uintptr(ink), uintptr(unsafe.Pointer(&brush))) != 0 {
-		return
-	}
-	defer nativeG("GdipDeleteBrush", brush)
-	dot := func(x, y, size, opacity float64) {
-		color := ink&0xffffff | uint32(opacity*255+.5)<<24
-		nativeG("GdipSetSolidFillColor", brush, uintptr(color))
-		nativeG("GdipFillEllipse", n.graphics, brush, nativeF(float32(x-size/2)), nativeF(float32(y-size/2)), nativeF(float32(size)), nativeF(float32(size)))
-	}
-	for row := 0; row < 5; row++ {
-		for col := 0; col < 5; col++ {
-			opacity, scale := cubeDotFrame(elapsed, row, col)
-			x, y := 159.+float64(col)*10, 211.+float64(row)*10
-			size := 6 * scale
-			if cubeLoaderMatrix[row][col] == '1' {
-				dot(x, y, size*2.2, opacity*.04)
-				dot(x, y, size*1.5, opacity*.09)
+	centerX, centerY := n.resourceLoaderCenter()
+	projection := n.projected
+	n.projected = false
+	defer func() { n.projected = projection }()
+
+	const dotSize = float32(5.5)
+	const gap = float32(4.0)
+	const step = dotSize + gap
+	const speed = 1.2
+
+	elapsed := time.Since(n.resources.loadingStarted).Seconds()
+	gridW := float32(5)*dotSize + float32(4)*gap
+	startX := centerX - gridW/2
+	startY := centerY - gridW/2 - 10
+	baseRGB := ink & 0x00ffffff
+
+	for r := 0; r < 5; r++ {
+		for c := 0; c < 5; c++ {
+			active := cubeLoaderMatrix[r][c] == '1'
+			delay := float64(r*5+c) * 0.04
+			phase := math.Mod(elapsed-delay, speed) / speed
+			if phase < 0 {
+				phase += 1
 			}
-			dot(x, y, size, opacity)
+
+			var opacity, scale float64
+			if active {
+				// dot-orbit keyframes: 0->0.2 (0.15->1.0, 0.8->1.2), 0.2->0.6 (1.0->0.35, 1.2->0.95), 0.6->1.0 (0.35->0.15, 0.95->0.8)
+				if phase < 0.2 {
+					f := phase / 0.2
+					opacity = 0.15 + f*(1.0-0.15)
+					scale = 0.8 + f*(1.2-0.8)
+				} else if phase < 0.6 {
+					f := (phase - 0.2) / 0.4
+					opacity = 1.0 + f*(0.35-1.0)
+					scale = 1.2 + f*(0.95-1.2)
+				} else {
+					f := (phase - 0.6) / 0.4
+					opacity = 0.35 + f*(0.15-0.35)
+					scale = 0.95 + f*(0.8-0.95)
+				}
+			} else {
+				// dot-idle keyframes: 0.08 <-> 0.22, scale 0.75 <-> 0.9
+				s := 0.5 - 0.5*math.Cos(phase*2*math.Pi)
+				opacity = 0.08 + s*(0.22-0.08)
+				scale = 0.75 + s*(0.9-0.75)
+			}
+
+			a := uint32(math.Round(max(0, min(1, opacity)) * 255))
+			sz := dotSize * float32(scale)
+			cx := startX + float32(c)*step + dotSize/2
+			cy := startY + float32(r)*step + dotSize/2
+			n.roundFloat(cx-sz/2, cy-sz/2, sz, sz, sz/2, baseRGB|(a<<24), false, 0)
 		}
 	}
+	n.drawText("Memuat aplikasi…", resourceListX, int(startY+gridW)+10, resourceListWidth, 22, 11, true, ink, true)
 }

@@ -17,6 +17,15 @@ try {
     $neuralManifest=Get-Content -LiteralPath (Join-Path $root 'docs/RNNOISE-DEPENDENCY.json') -Raw | ConvertFrom-Json
     if ((Get-FileHash -LiteralPath $neural -Algorithm SHA256).Hash.ToLowerInvariant() -ne $neuralManifest.sha256) {throw 'RNNoise binary hash mismatch; rebuild and update its dependency manifest'}
     Copy-Item -LiteralPath (Join-Path $root 'docs/RNNOISE-DEPENDENCY.json') -Destination (Join-Path $stage 'docs')
+    $aiDll=Join-Path $root 'native/bin/SenjaDeepFilter.dll'
+    $aiModel=Join-Path $root 'native/bin/DeepFilterNet3_onnx.tar.gz'
+    if ((Test-Path -LiteralPath $aiDll) -xor (Test-Path -LiteralPath $aiModel)) {throw 'DeepFilterNet3 DLL/model pair is incomplete'}
+    if (Test-Path -LiteralPath $aiDll) {
+        Copy-Item -LiteralPath $aiDll -Destination $stage
+        Copy-Item -LiteralPath $aiModel -Destination $stage
+        Copy-Item -LiteralPath (Join-Path $root 'native/bin/DeepFilterNet-LICENSE-MIT.txt') -Destination $stage
+        Copy-Item -LiteralPath (Join-Path $root 'native/bin/DeepFilterNet-LICENSE-APACHE.txt') -Destination $stage
+    }
     & (Join-Path $PSScriptRoot 'generate-resources.ps1') -GoExe $GoExe -Version $Version
     & $GoExe build -trimpath -ldflags="-s -w -H=windowsgui -X main.buildVersion=$Version" -o (Join-Path $stage 'Senja.exe') ./cmd/samar
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }

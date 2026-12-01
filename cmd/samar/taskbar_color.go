@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -68,7 +69,7 @@ func taskbarColors(light bool, backdrop backdropRGB) taskbarPalette {
 	if light {
 		glassTarget, acrylicTarget = .32, .42
 	}
-	return taskbarPalette{colorABGR(tint, alpha(20./255, glassTarget)), colorABGR(tint, alpha(64./255, acrylicTarget)), colorABGR(tint, 1)}
+	return taskbarPalette{colorABGR(tint, alpha(72./255, glassTarget)), colorABGR(tint, alpha(152./255, acrylicTarget)), colorABGR(tint, 1)}
 }
 
 func systemTaskbarLight() bool {
@@ -145,17 +146,43 @@ func paletteForTaskbar(hwnd syscall.Handle) taskbarPalette {
 	return taskbarColors(light, background)
 }
 
+var lastBackdropRefresh time.Time
+
+func isForegroundFullscreen() bool {
+	fg, _, _ := user32.NewProc("GetForegroundWindow").Call()
+	if fg == 0 {
+		return false
+	}
+	var r rect
+	ok, _, _ := getWindowRect.Call(fg, uintptr(unsafe.Pointer(&r)))
+	if ok == 0 {
+		return false
+	}
+	mon, _, _ := user32.NewProc("MonitorFromWindow").Call(fg, 2)
+	if mon == 0 {
+		return false
+	}
+	var mi struct {
+		Size          uint32
+		Monitor, Work rect
+		Flags         uint32
+	}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	mok, _, _ := user32.NewProc("GetMonitorInfoW").Call(mon, uintptr(unsafe.Pointer(&mi)))
+	return mok != 0 && r.left <= mi.Monitor.left && r.top <= mi.Monitor.top && r.right >= mi.Monitor.right && r.bottom >= mi.Monitor.bottom
+}
+
 func watchTaskbarBackdrop(hwnd uintptr) func() {
 	callback := syscall.NewCallback(func(_ uintptr, event uint32, window uintptr, _ int32, _ int32, _ uint32, _ uint32) uintptr {
-		if event == 3 || event == 0xb || event == 0x16 || event == 0x17 || event == 0x20 {
+		if event == 3 && time.Since(lastBackdropRefresh) >= 3*time.Second {
 			class := getWindowClassName(syscall.Handle(window))
-			if class != cssMenuClass && class != "SenjaNativeGlassPreview" {
+			if class != cssMenuClass && class != "SenjaNativeGlassPreview" && class != "SenjaLiveMaterial" {
 				postMessageW.Call(hwnd, wmApp+64, 0, 0)
 			}
 		}
 		return 0
 	})
-	hook, _, _ := user32.NewProc("SetWinEventHook").Call(3, 0x20, 0, callback, 0, 0, 2) // OUTOFCONTEXT | SKIPOWNPROCESS
+	hook, _, _ := user32.NewProc("SetWinEventHook").Call(3, 3, 0, callback, 0, 0, 2) // EVENT_SYSTEM_FOREGROUND | OUTOFCONTEXT | SKIPOWNPROCESS
 	return func() {
 		if hook != 0 {
 			user32.NewProc("UnhookWinEvent").Call(hook)
@@ -167,6 +194,10 @@ func refreshTaskbarBackdrop() {
 	if globalConfig == nil || shuttingDown || globalConfig.style == styleNormal || globalConfig.style == styleClear {
 		return
 	}
+	if time.Since(lastBackdropRefresh) < 3*time.Second || isForegroundFullscreen() {
+		return
+	}
+	lastBackdropRefresh = time.Now()
 	for _, hwnd := range taskbarWindows() {
 		palette := paletteForTaskbar(hwnd)
 		if adaptivePalettes[hwnd] != palette {

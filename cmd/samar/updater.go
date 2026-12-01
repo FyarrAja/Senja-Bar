@@ -33,6 +33,7 @@ var (
 	updatePhase           uint32
 	updateRunning         bool
 	updateBackground      bool
+	updateCheckOnly       bool
 	updateAvailable       bool
 	updateLatest          string
 )
@@ -49,17 +50,18 @@ func scheduleUpdateChecks(cfg *config) {
 	nextUpdateCheck(3 * time.Second)
 }
 func startUpdateCheckManually() {
-	// Download an available update, or apply an already staged update only after a second explicit action.
+	// Download/apply an available update, or trigger an explicit check when none is cached.
 	if updateRunning {
 		return
 	}
 	if updatePhase != updatestate.Available {
 		restorePendingUpdate()
 	}
-	if !updateAvailable {
+	if updateAvailable {
+		startUpdateWorker(false)
 		return
 	}
-	startUpdateWorker(false)
+	startUpdateWorkerMode(false, true, false)
 }
 func nextUpdateCheck(delay time.Duration) {
 	if mainHwnd != 0 && autoChecksEnabled(globalConfig) && !shuttingDown {
@@ -122,6 +124,10 @@ func restoreUpdateCache() {
 }
 func startUpdateWorker(background bool, auto ...bool) {
 	automatic := len(auto) > 0 && auto[0]
+	startUpdateWorkerMode(background, background, automatic)
+}
+
+func startUpdateWorkerMode(background, checkOnly, automatic bool) {
 	exe, err := os.Executable()
 	if err != nil {
 		if !background && !automatic {
@@ -132,7 +138,7 @@ func startUpdateWorker(background bool, auto ...bool) {
 	}
 	helper := filepath.Join(filepath.Dir(exe), "Senja-Update.exe")
 	args := []string{buildVersion}
-	if background {
+	if checkOnly {
 		args = append(args, "--check-only")
 	} else if updatePhase == updatestate.Ready {
 		args = append(args, "--apply-ready")
@@ -153,6 +159,7 @@ func startUpdateWorker(background bool, auto ...bool) {
 	}
 	updateRunning = true
 	updateBackground = background
+	updateCheckOnly = checkOnly
 	if len(args) > 1 && args[1] == "--apply-ready" {
 		setUpdatePhase(3)
 	} else {

@@ -90,45 +90,96 @@ func nativeAdapters() []string {
 var cpuSample struct {
 	sync.Mutex
 	idle, kernel, user uint64
+	process            uint64
+	processValid       bool
 	valid              bool
 }
 
 func cpuTimes() (uint64, uint64, uint64, bool) {
 	var i, k, u uint64
-	r, _, _ := kernel.NewProc("GetSystemTimes").Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+	r, _, _ := readSystemTimes.Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
 	return i, k, u, r != 0
 }
-func nativeCPU(ctx context.Context) (float64, error) {
+
+var readSystemTimes = kernel.NewProc("GetSystemTimes")
+var readProcessTimes = kernel.NewProc("GetProcessTimes")
+
+func senjaCPUTimes() (uint64, bool) {
+	var created, exited, kernelTime, userTime uint64
+	r, _, _ := readProcessTimes.Call(^uintptr(0), uintptr(unsafe.Pointer(&created)), uintptr(unsafe.Pointer(&exited)), uintptr(unsafe.Pointer(&kernelTime)), uintptr(unsafe.Pointer(&userTime)))
+	return kernelTime + userTime, r != 0
+}
+
+func nativeCPU(ctx context.Context) (float64, *float64, error) {
 	cpuSample.Lock()
 	defer cpuSample.Unlock()
 	i, k, u, ok := cpuTimes()
+	process, processOK := senjaCPUTimes()
 	if !ok {
-		return 0, fmt.Errorf("GetSystemTimes tidak tersedia")
+		return 0, nil, fmt.Errorf("GetSystemTimes tidak tersedia")
 	}
 	if !cpuSample.valid {
 		cpuSample.idle, cpuSample.kernel, cpuSample.user = i, k, u
+		cpuSample.process, cpuSample.processValid = process, processOK
 		select {
 		case <-ctx.Done():
-			return 0, ctx.Err()
+			return 0, nil, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 		i, k, u, ok = cpuTimes()
+		process, processOK = senjaCPUTimes()
 		if !ok {
-			return 0, fmt.Errorf("GetSystemTimes gagal")
+			return 0, nil, fmt.Errorf("GetSystemTimes gagal")
 		}
 	}
 	total := (k - cpuSample.kernel) + (u - cpuSample.user)
 	idle := i - cpuSample.idle
 	cpuSample.idle, cpuSample.kernel, cpuSample.user, cpuSample.valid = i, k, u, true
-	if total == 0 {
-		return 0, nil
+	var senjaLoad *float64
+	if total != 0 && processOK && cpuSample.processValid && process >= cpuSample.process {
+		load := min(100., 100*float64(process-cpuSample.process)/float64(total))
+		senjaLoad = &load
 	}
-	return max(0., min(100., 100*(1-float64(idle)/float64(total)))), nil
+	cpuSample.process, cpuSample.processValid = process, processOK
+	if total == 0 {
+		return 0, nil, nil
+	}
+	return max(0., min(100., 100*(1-float64(idle)/float64(total)))), senjaLoad, nil
 }
+
+var hardwareOnce struct {
+	sync.Once
+	model, cpu, gpu string
+}
+
+func staticHardwareInfo() (string, string, string) {
+	hardwareOnce.Do(func() {
+		hardwareOnce.model = registryString(`HARDWARE\DESCRIPTION\System\BIOS`, "SystemProductName")
+		hardwareOnce.cpu = registryString(`HARDWARE\DESCRIPTION\System\CentralProcessor\0`, "ProcessorNameString")
+		gpu := nativeAdapters()
+		seen := map[string]bool{}
+		user := syscall.NewLazyDLL("user32.dll")
+		for i := 0; len(gpu) == 0 && i < 32; i++ {
+			d := displayDevice{}
+			d.Size = uint32(unsafe.Sizeof(d))
+			r, _, _ := user.NewProc("EnumDisplayDevicesW").Call(0, uintptr(i), uintptr(unsafe.Pointer(&d)), 0)
+			if r == 0 {
+				break
+			}
+			name := syscall.UTF16ToString(d.Description[:])
+			if d.Flags&8 == 0 && name != "" && !seen[name] {
+				gpu = append(gpu, name)
+				seen[name] = true
+			}
+		}
+		hardwareOnce.gpu = strings.Join(gpu, ", ")
+	})
+	return hardwareOnce.model, hardwareOnce.cpu, hardwareOnce.gpu
+}
+
 func nativeRead(ctx context.Context) Snapshot {
 	s := Snapshot{Updated: time.Now(), PowerPlan: "Tidak tersedia", Battery: "Tidak tersedia"}
-	s.Model = registryString(`HARDWARE\DESCRIPTION\System\BIOS`, "SystemProductName")
-	s.CPU = registryString(`HARDWARE\DESCRIPTION\System\CentralProcessor\0`, "ProcessorNameString")
+	s.Model, s.CPU, s.GPU = staticHardwareInfo()
 	var m memoryStatus
 	m.Length = uint32(unsafe.Sizeof(m))
 	if r, _, e := kernel.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&m))); r == 0 {
@@ -137,29 +188,12 @@ func nativeRead(ctx context.Context) Snapshot {
 	}
 	s.RAMTotalGB = float64(m.TotalPhys) / (1 << 30)
 	s.RAMFreeGB = float64(m.AvailPhys) / (1 << 30)
-	load, err := nativeCPU(ctx)
+	load, senjaLoad, err := nativeCPU(ctx)
 	if err != nil {
 		s.Error = err.Error()
 		return s
 	}
-	s.CPULoad = load
-	gpu := nativeAdapters()
-	seen := map[string]bool{}
-	user := syscall.NewLazyDLL("user32.dll")
-	for i := 0; len(gpu) == 0 && i < 32; i++ {
-		d := displayDevice{}
-		d.Size = uint32(unsafe.Sizeof(d))
-		r, _, _ := user.NewProc("EnumDisplayDevicesW").Call(0, uintptr(i), uintptr(unsafe.Pointer(&d)), 0)
-		if r == 0 {
-			break
-		}
-		name := syscall.UTF16ToString(d.Description[:])
-		if d.Flags&8 == 0 && name != "" && !seen[name] {
-			gpu = append(gpu, name)
-			seen[name] = true
-		}
-	}
-	s.GPU = strings.Join(gpu, ", ")
+	s.CPULoad, s.SenjaCPULoad = load, senjaLoad
 	for letter := 'C'; letter <= 'Z'; letter++ {
 		path := string(letter) + `:\`
 		p, _ := syscall.UTF16PtrFromString(path)
@@ -193,6 +227,9 @@ func nativeRead(ctx context.Context) Snapshot {
 	return s
 }
 func nativeNetwork(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	var lines []string
 	dll := syscall.NewLazyDLL("iphlpapi.dll")
 	h, _, err := dll.NewProc("IcmpCreateFile").Call()

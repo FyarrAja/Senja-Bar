@@ -2,40 +2,48 @@
 
 package main
 
-// Geometry expands available space without stretching native text or increasing
-// rendering resolution. Logical control coordinates remain stable for keyboard
-// navigation, while pointer input uses the exact inverse projection.
-const nativePanelWidth = 620
+// Geometry is authored and rendered in the same native coordinate space.
+// Keeping the content grid 1:1 avoids stretched controls and expensive inverse
+// transforms during input and animation.
+const (
+	nativeTitleBarHeight = 84
+	nativeContentWidth   = 762
+	nativePanelWidth     = nativeSidebar + nativeContentWidth
+	nativePanelHeight    = 556
+)
 
-func (n *nativeGlassPanel) wide() bool { return n.w == menuPx(nativePanelWidth) }
-func (n *nativeGlassPanel) sidebarWidth() int {
-	if n.wide() {
-		return 140
-	}
-	return nativeSidebar
-}
+func (n *nativeGlassPanel) wide() bool        { return n.w == menuPx(nativePanelWidth) }
+func (n *nativeGlassPanel) sidebarWidth() int { return nativeSidebar }
 func (n *nativeGlassPanel) projectX(x float32) float32 {
-	if !n.projected || !n.wide() {
-		return x
-	}
-	if x < 0 {
-		return x * 1.25
-	}
-	return x * 4 / 3
+	return x
+}
+
+// fixedHorizontalBounds keeps compact controls in their authored native bounds.
+func (n *nativeGlassPanel) fixedHorizontalBounds(x, width float32) (float32, float32) {
+	return n.projectX(x), width
 }
 func (n *nativeGlassPanel) logicalPointerX(x int) int {
-	x -= n.sidebarWidth()
-	if !n.wide() {
-		return x
-	}
-	if x < 0 {
-		return x * 4 / 5
-	}
-	return x * 3 / 4
+	return x - n.sidebarWidth()
+}
+func (n *nativeGlassPanel) logicalPointerY(y int) int {
+	return y - nativeTitleBarHeight
 }
 func (n *nativeGlassPanel) textWidthLogical(x int) int {
-	if n.projected && n.wide() {
-		return x * 3 / 4
-	}
 	return x
+}
+
+func centeredPanelBounds(work rect, width, height int32) rect {
+	x := work.left + (work.right-work.left-width)/2
+	y := work.top + (work.bottom-work.top-height)/2
+	return rect{x, y, x + width, y + height}
+}
+
+func titleBarSearchBounds() [4]int {
+	return [4]int{(nativePanelWidth - 300) / 2, 9, 300, 30}
+}
+
+func titleBarWindowControlBounds() ([4]int, [4]int, [4]int) {
+	return [4]int{nativePanelWidth - 116, 22, 44, 36},
+		[4]int{0, 0, 0, 0},
+		[4]int{nativePanelWidth - 64, 22, 44, 36}
 }

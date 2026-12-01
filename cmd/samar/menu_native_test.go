@@ -27,7 +27,7 @@ func TestNativeOutlineRasterIsContinuous(t *testing.T) {
 	defer nativeG("GdiplusShutdown", token)
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		t.Run(fmt.Sprint(scale), func(t *testing.T) {
-			w, h := int(360*scale), int(548*scale)
+			w, h := int(float32(nativePanelWidth)*scale), int(float32(nativePanelHeight)*scale)
 			pixels := make([]uint32, w*h)
 			n := &nativeGlassPanel{motionChecked: true}
 			if s := nativeG("GdipCreateBitmapFromScan0", uintptr(w), uintptr(h), uintptr(w*4), 0x000e200b, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&n.image))); s != 0 {
@@ -38,7 +38,7 @@ func TestNativeOutlineRasterIsContinuous(t *testing.T) {
 			defer nativeG("GdipDeleteGraphics", n.graphics)
 			nativeG("GdipSetSmoothingMode", n.graphics, 4)
 			nativeG("GdipScaleWorldTransform", n.graphics, nativeF(scale), nativeF(scale), 0)
-			n.roundFloat(1, 1, 357, 545, 27, 0x60ffffff, true, 1.25)
+			n.roundFloat(1, 1, nativePanelWidth-3, nativePanelHeight-3, nativePanelRadius-1, 0x60ffffff, true, 1.25)
 			nativeG("GdipFlush", n.graphics, 1)
 			check := func(x, y float64) {
 				px, py := int(math.Round(x*float64(scale))), int(math.Round(y*float64(scale)))
@@ -54,29 +54,31 @@ func TestNativeOutlineRasterIsContinuous(t *testing.T) {
 					t.Fatalf("outline gap at %.2f,%.2f: alpha=%d", x, y, coverage)
 				}
 			}
-			for x := 28.; x <= 331; x++ {
+			for x := float64(nativePanelRadius); x <= float64(nativePanelWidth-nativePanelRadius-1); x++ {
 				check(x, 1)
-				check(x, 546)
+				check(x, float64(nativePanelHeight-2))
 			}
-			for y := 28.; y <= 519; y++ {
+			for y := float64(nativePanelRadius); y <= float64(nativePanelHeight-nativePanelRadius-1); y++ {
 				check(1, y)
-				check(358, y)
+				check(float64(nativePanelWidth-2), y)
 			}
-			for i, c := range [][2]float64{{28, 28}, {331, 28}, {331, 519}, {28, 519}} {
+			r := float64(nativePanelRadius - 1)
+			for i, c := range [][2]float64{{r + 1, r + 1}, {float64(nativePanelWidth-2) - r, r + 1}, {float64(nativePanelWidth-2) - r, float64(nativePanelHeight-2) - r}, {r + 1, float64(nativePanelHeight-2) - r}} {
 				for a := 0; a <= 90; a++ {
 					theta := float64(180+i*90+a) * math.Pi / 180
-					check(c[0]+27*math.Cos(theta), c[1]+27*math.Sin(theta))
+					check(c[0]+r*math.Cos(theta), c[1]+r*math.Sin(theta))
 				}
 			}
 			if pixels[0] != 0 || pixels[w-1] != 0 || pixels[(h-1)*w] != 0 || pixels[w*h-1] != 0 {
 				t.Fatal("outer corners must remain transparent")
 			}
-			// Exercise the real GDI+ transform at each DPI: shrink around the
-			// button center, never around the window origin (which causes jitter).
+			// Decorative press transforms are disabled; drawing must remain in
+			// the authored bounds at every DPI without jitter or delayed feedback.
 			nativeG("GdipGraphicsClear", n.graphics, 0)
 			n.presses[6].value = 1
+			b := nativeControlBoxes[6]
 			saved := n.beginPress(6)
-			n.round(20, 430, 154, 48, 17, 0xffffffff, false)
+			n.round(b[0], b[1], b[2], b[3], 8, 0xffffffff, false)
 			n.endPress(saved)
 			nativeG("GdipFlush", n.graphics, 1)
 			minX, minY, maxX, maxY := w, h, 0, 0
@@ -90,8 +92,8 @@ func TestNativeOutlineRasterIsContinuous(t *testing.T) {
 					}
 				}
 			}
-			if minX <= int(20*scale) || maxX >= int(174*scale) || math.Abs(float64(minX+maxX+1)/2-97*float64(scale)) > 1.1 || math.Abs(float64(minY+maxY+1)/2-454*float64(scale)) > 1.1 {
-				t.Fatalf("pressed button shifted instead of shrinking around center: %d,%d .. %d,%d", minX, minY, maxX, maxY)
+			if float64(maxX-minX) > float64(b[2])*float64(scale)+2 || float64(maxY-minY) > float64(b[3])*float64(scale)+2 {
+				t.Fatalf("button stretched outside authored bounds: %d,%d .. %d,%d", minX, minY, maxX, maxY)
 			}
 			runtime.KeepAlive(pixels)
 		})
@@ -99,20 +101,37 @@ func TestNativeOutlineRasterIsContinuous(t *testing.T) {
 }
 
 func TestNativeMenuHitTargetsExcludeCardGaps(t *testing.T) {
-	for _, p := range [][2]int{{180, 150}, {80, 190}, {180, 190}, {180, 450}, {113, 500}, {246, 500}, {0, 0}} {
-		if c := nativeCommandAt(p[0], p[1]); c != 0 {
-			t.Fatalf("gap %v invoked %d", p, c)
+	n := nativeGlassPanel{activePage: pageTaskbar}
+	for _, p := range [][2]int{{368, 150}, {200, 224}, {-2, 200}, {0, 0}} {
+		if id := n.controlAt(nativeSidebar+p[0], nativeTitleBarHeight+p[1]); id >= 0 {
+			t.Fatalf("gap %v invoked %d", p, id)
 		}
 	}
 	for _, p := range []struct {
 		x, y int
 		c    uint32
-	}{{80, 150, 100}, {240, 150, 101}, {80, 250, 102}, {240, 250, 103}, {300, 315, 105}, {300, 355, 110}, {300, 395, 114}, {80, 450, 111}, {240, 450, 112}, {-56, 500, 140}} {
-		if c := nativeCommandAt(p.x, p.y); c != p.c {
-			t.Fatalf("control at %d,%d: %d != %d", p.x, p.y, c, p.c)
+	}{{100, 150, 100}, {500, 150, 101}, {100, 300, 102}, {500, 300, 103}, {720, -40, 140}} {
+		id := n.controlAt(nativeSidebar+p.x, nativeTitleBarHeight+p.y)
+		if id < 0 || nativeControlCommands[id] != p.c {
+			t.Fatalf("control at %d,%d: id=%d != %d", p.x, p.y, id, p.c)
 		}
 	}
 }
+
+func TestTaskbarPlateStartsInsideSelectedCard(t *testing.T) {
+	n := nativeGlassPanel{state: cssState{Style: 4}}
+	n.ensureTaskbarPlate()
+	if n.plateX != 378 || n.plateY != 234 {
+		t.Fatalf("style 4 plate starts at %.0f,%.0f", n.plateX, n.plateY)
+	}
+
+	n.plateX, n.plateY = 92, 149
+	n.ensureTaskbarPlate()
+	if n.plateX != 92 || n.plateY != 149 {
+		t.Fatal("active plate animation must not be reset")
+	}
+}
+
 func TestNativeStateQueueHonorsRapidReversalAfterAcknowledgement(t *testing.T) {
 	actual := cssState{Style: 1, Rounded: true, Startup: true}
 	desired := actual

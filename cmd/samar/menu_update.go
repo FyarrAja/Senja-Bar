@@ -21,21 +21,21 @@ func updatePresentation(phase uint32, pending bool, version string) (label, deta
 	case 3:
 		detail = "Memasang…"
 	case 4:
-		return "Sudah terbaru", "v" + strings.TrimPrefix(version, "v"), false, false
+		return "Cek update", "v" + strings.TrimPrefix(version, "v") + " · terbaru", true, false
 	case 5:
 		if pending {
 			return "Perbarui", "Coba lagi", true, true
 		}
-		detail = "Belum terhubung"
+		return "Cek update", "Coba periksa lagi", true, false
 	case 7:
 		return "Mulai ulang", "Pembaruan siap", true, true
 	case 6:
 		if pending {
 			return "Perbarui", "Versi baru tersedia", true, true
 		}
-		detail = "Menunggu status"
+		return "Cek update", "Periksa versi baru", true, false
 	default:
-		detail = "Menunggu status"
+		return "Cek update", "Periksa versi baru", true, false
 	}
 	return label, detail, false, pending
 }
@@ -43,9 +43,13 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 	if i < 0 || i >= len(nativeControlBoxes) {
 		return false
 	}
+	if n.closePromptOpen {
+		return i >= 103 && i <= 105
+	}
 	if n.micPage && n.mic.dropdown != 0 {
-		count := min(micDropdownLimit(n.mic.dropdown), len(n.micOptions(n.mic.dropdown))-n.mic.offset)
-		return i >= 56 && i < 56+count || n.mic.dropdown != 5 && (i == 62 && n.mic.offset > 0 || i == 63 && n.mic.offset+6 < len(n.micOptions(n.mic.dropdown)))
+		limit := min(5, micDropdownLimit(n.mic.dropdown))
+		count := min(limit, len(n.micOptions(n.mic.dropdown))-n.mic.offset)
+		return i >= 56 && i < 56+count || i == 62 && n.mic.offset > 0 || i == 63 && n.mic.offset+limit < len(n.micOptions(n.mic.dropdown))
 	}
 	if n.resourcePage && n.resources.optionOpen != 0 {
 		return i >= 30 && i < 30+len(resourceOptionValues(n.resources.optionOpen))
@@ -53,63 +57,90 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 	if i >= 30 && i <= 34 {
 		return false
 	}
-	if i == 8 || i == 10 || i == 11 || i == 38 || i == 48 {
+	if i == 8 || i == 10 || i == 11 || i == 48 || (i >= 84 && i <= 88) {
 		return true
 	}
-	if i >= 49 {
-		if i == 52 || i == 53 || i == 54 || i == 66 || i == 67 {
+	page := n.currentPage()
+	if page == pageSettings {
+		if n.bgGalleryOpen {
+			if i == 92 || i == 94 || i == 95 {
+				return true
+			}
+			if i == 93 {
+				return !n.bgGalleryFavTab
+			}
+			items := n.activeGalleryItems()
+			if i >= 96 && i <= 99 {
+				idx := n.bgGallerySlots[i-96]
+				return idx >= 0 && idx < len(items)
+			}
+			if i >= 100 && i <= 102 {
+				return n.bgGallerySelected >= 0 && n.bgGallerySelected < len(items)
+			}
 			return false
 		}
-		return n.micPage && (i <= 55 || i >= 64 && i <= 71) && (i != 49 || !n.mic.status.Active) && (i != 52 || len(n.mic.devices) > 0) && (!n.mic.details || i == 55)
+		if n.langDropdownOpen {
+			return i == 6 || (i >= 108 && i < 108+len(supportedLanguages))
+		}
+		return i == 4 || i == 5 || i == 6 || i == 89 || i == 90 || i == 91
+	}
+	if page == pageAbout {
+		return i == 106 || i == 107
+	}
+	if page == pageUpdate {
+		if i == 113 {
+			return n.updatePhase == 0
+		}
+		if i == 9 {
+			return n.updatePhase != 2
+		}
+		if i == 7 {
+			_, _, enabled, _ := updatePresentation(n.updatePhase, n.updateAvailable, buildVersion)
+			return enabled && !n.state.AutoInstall
+		}
+		return false
+	}
+	if i >= resourceTrimControl && i < resourceTrimControl+resourcePageSize {
+		index := n.resources.offset + i - resourceTrimControl
+		rows := n.resources.visibleRows()
+		return n.resourcePage && !n.resources.loading && index < len(rows) && rows[index].canTrim(n.resources.config)
+	}
+	if i == 38 {
+		return false
+	}
+	if i == 72 {
+		return false
+	}
+	if i == 73 {
+		return n.micPage && !n.mic.details
+	}
+	if i >= 74 && i <= 79 {
+		return n.micPage && n.mic.headsetTab && !n.mic.details
+	}
+	if i >= 49 {
+		if i == 52 || i == 53 || i == 66 || i == 67 || i == 71 {
+			return false
+		}
+		if n.mic.headsetTab && i != 55 {
+			return false
+		}
+		return n.micPage && (i <= 55 || i >= 64 && i <= 71) && (i != 49 || !n.mic.config.PreviewSample) && (i != 52 || len(n.mic.devices) > 0) && (!n.mic.details || i == 55)
 	}
 	if n.micPage {
 		return false
 	}
-	if i >= 39 {
-		if !n.systemPage {
-			return false
-		}
-		if i == 39 || i == 40 {
-			return true
-		}
-		if i == 47 {
-			return !n.system.busy && (n.system.loaded || n.system.output != "")
-		}
-		if i >= 41 && i <= 46 {
-			if n.system.section == "result" {
-				return i == 46
-			}
-			return n.system.section != "" && !n.system.busy && i-41 < len(systemItems(n.system.section))
-		}
-		return false
-	}
-	if n.systemPage {
+	if i >= 4 && i <= 9 {
 		return false
 	}
 	if n.resourcePage {
-		if i == 35 || i == 36 {
-			return true
-		}
-		if n.resources.tuning {
-			return !n.resources.loading && (i >= 27 && i <= 29 || i == 20 || i == 21 || i == 24 && (n.resources.config.Automatic || n.resources.config.EcoCPU))
-		}
-		if i == 35 {
-			return !n.resources.config.AllBackground && !n.resources.tuning && !n.resources.loading
-		}
-		if i == 36 {
-			return n.resources.tuning && !n.resources.loading
-		}
 		if i == 37 {
 			return true
 		}
-		if i >= 27 && i <= 29 {
+		if i >= 27 && i <= 36 || i == 24 {
 			return false
 		}
-		if n.resources.config.AllBackground && (i >= 12 && i <= 19 || i == 23 || i == 25 || i == 26) {
-			return false
-		}
-		if i == 20 || i == 21 || i == 24 {
-			return false
+		if i == 20 || i == 21 {
+			return true
 		}
 		if i == 25 {
 			return true
@@ -126,9 +157,6 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 		if i == 22 {
 			return n.resources.config.AllBackground || len(n.resources.config.Paths) > 0
 		}
-		if i == 24 {
-			return n.resources.config.Automatic || n.resources.config.EcoCPU
-		}
 		if i >= 12 && i < 18 {
 			index := n.resources.offset + i - 12
 			rows := n.resources.visibleRows()
@@ -139,6 +167,9 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 		}
 		if i == 19 {
 			return n.resources.offset+resourcePageSize < len(n.resources.visibleRows())
+		}
+		if i == 23 {
+			return !n.resources.refreshing
 		}
 		return true
 	}
@@ -163,6 +194,9 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 
 // Three small pulses draw attention once, then leave a static readable badge.
 func updateNoticeScale(start, now time.Time) (float64, bool) {
+	if !nativeMotionEnabled {
+		return 1, false
+	}
 	if start.IsZero() {
 		return 1, false
 	}
@@ -174,17 +208,19 @@ func updateNoticeScale(start, now time.Time) (float64, bool) {
 	return 1 + .08*pulse*pulse, true
 }
 
-func (n *nativeGlassPanel) drawUpdateNotice(now time.Time) {
+func (n *nativeGlassPanel) drawUpdateNotice(now time.Time, x, y int) {
+	t := n.tokens()
 	scale, _ := updateNoticeScale(n.noticeStarted, now)
 	// Keep the badge at the button's top-left, with clearance
 	// from the settings group. Text and fill scale together.
 	var saved uint32
 	nativeG("GdipSaveGraphics", n.graphics, uintptr(unsafe.Pointer(&saved)))
-	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(213), nativeF(433), 0)
+	cx, cy := float32(x+22), float32(y+9)
+	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(cx), nativeF(cy), 0)
 	nativeG("GdipScaleWorldTransform", n.graphics, nativeF(float32(scale)), nativeF(float32(scale)), 0)
-	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(-213), nativeF(-433), 0)
-	n.round(190, 423, 46, 20, 10, 0xffb72e46, false)
-	n.drawText("Baru", 190, 423, 46, 20, 11, true, 0xffffffff, true)
+	nativeG("GdipTranslateWorldTransform", n.graphics, nativeF(-cx), nativeF(-cy), 0)
+	n.round(x, y, 44, 18, 9, t.dangerSolid, false)
+	n.drawText("Baru", x, y, 44, 18, 10, true, 0xffffffff, true)
 	nativeG("GdipRestoreGraphics", n.graphics, uintptr(saved))
 }
 
@@ -195,6 +231,11 @@ type nativeDownloadMotion struct {
 }
 
 func (m *nativeDownloadMotion) target(to float64, now time.Time) {
+	if !nativeMotionEnabled {
+		m.value = max(m.value, min(1, to))
+		m.from, m.to, m.started = m.value, m.value, time.Time{}
+		return
+	}
 	m.advance(now)
 	m.from, m.to, m.started = m.value, max(m.value, min(1, to)), now
 }
@@ -244,45 +285,47 @@ func downloadCopy(d updatestate.Download) (amount, speed, eta string) {
 	return
 }
 func (n *nativeGlassPanel) drawDownload(ink, muted, card uint32) {
+	t := n.tokens()
 	d := n.downloadStats(time.Now())
 	amount, speed, eta := downloadCopy(d)
-	n.round(20, 294, 318, 184, 22, card, false)
-	n.text("Mengunduh update", 38, 311, 192, 27, 14, true, ink)
+	n.drawFluentCard(24, 220, 788, 250, 8, card, t.line)
+	n.text("Mengunduh update", 48, 244, 500, 27, 16, true, ink)
 	percent := "--"
 	if d.Percent() >= 0 {
 		percent = fmt.Sprintf("%d%%", d.Percent())
 	}
-	n.drawText(percent, 237, 306, 85, 36, 24, true, ink, true)
-	n.text(amount, 38, 350, 282, 27, 15, true, ink)
-	n.round(38, 388, 282, 6, 3, 0x33ffffff, false)
-	if d.Percent() >= 0 && n.downloadMotion.value > 0 {
-		width := float32(282 * n.downloadMotion.value)
-		n.roundFloat(38, 388, width, 6, min(float32(3), width/2), 0xff4388ff, false, 0)
+	n.drawText(percent, 680, 238, 96, 40, 26, true, t.accentText, true)
+	n.text(amount, 48, 298, 728, 27, 15, true, ink)
+	val := 0.0
+	if d.Percent() >= 0 {
+		val = n.downloadMotion.value
 	}
-	n.text("Kecepatan", 38, 425, 135, 20, 11, false, muted)
-	n.text("Sisa waktu", 190, 425, 135, 20, 11, false, muted)
-	n.text(speed, 38, 444, 135, 25, 13, true, ink)
+	n.drawProgressWell(48, 342, 728, 7, val, t.accent)
+	n.text("Kecepatan", 48, 382, 330, 20, 11, false, muted)
+	n.text("Sisa waktu", 430, 382, 330, 20, 11, false, muted)
+	n.text(speed, 48, 408, 330, 25, 13, true, ink)
 	eta = strings.TrimPrefix(eta, "Sisa ")
 	if d.Total <= 0 {
 		eta = "Belum diketahui"
 	}
-	n.text(eta, 190, 444, 135, 25, 13, true, ink)
+	n.text(eta, 430, 408, 330, 25, 13, true, ink)
 }
 
 func (n *nativeGlassPanel) showReadyPrompt() bool {
 	return n.updatePhase == updatestate.Ready && !n.readyDismissed && !n.state.AutoInstall
 }
 func (n *nativeGlassPanel) drawReady(ink, muted, card uint32) {
-	n.round(20, 294, 318, 184, 22, card, false)
-	n.text("Pembaruan siap diterapkan", 38, 310, 282, 28, 15, true, ink)
-	n.text("Mulai ulang Senja untuk menggunakan", 38, 348, 282, 23, 12, false, ink)
-	n.text("versi terbaru. Windows tetap berjalan.", 38, 372, 282, 23, 12, false, muted)
+	t := n.tokens()
+	n.drawFluentCard(24, 220, 788, 250, 8, card, t.line)
+	n.text("Pembaruan siap diterapkan", 48, 246, 728, 30, 17, true, ink)
+	n.text("Mulai ulang Senja untuk menggunakan versi terbaru.", 48, 292, 728, 23, 12, false, ink)
+	n.text("Windows tetap berjalan dan preferensi tidak berubah.", 48, 320, 728, 23, 12, false, muted)
 	saved := n.beginPress(6)
-	n.round(38, 430, 128, 36, 13, 0x22ffffff, false)
-	n.drawText("Nanti", 38, 430, 128, 36, 12, true, ink, true)
+	n.drawFluentCard(48, 400, 340, 42, 8, t.subtle, t.lineStrong)
+	n.drawText("Nanti", 48, 400, 340, 42, 12, true, ink, true)
 	n.endPress(saved)
 	saved = n.beginPress(7)
-	n.round(184, 430, 136, 36, 13, 0xff286be0, false)
-	n.drawText("Mulai ulang Senja", 184, 430, 136, 36, 12, true, 0xffffffff, true)
+	n.round(430, 400, 346, 42, 8, t.accent, false)
+	n.drawText("Mulai ulang Senja", 430, 400, 346, 42, 12, true, t.accentInkOnFill, true)
 	n.endPress(saved)
 }

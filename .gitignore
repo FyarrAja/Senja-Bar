@@ -17,5 +17,12 @@ native/bin/rnnoise-objects/
 native/bin/*.lib
 native/bin/*.pdb
 /SenjaNoise.dll
+/SenjaDeepFilter.dll
+/DeepFilterNet3_onnx.tar.gz
+/DeepFilterNet-LICENSE-*.txt
+/native/deepfilter-src/
+/native/bin/SenjaDeepFilter.dll
+/native/bin/DeepFilterNet3_onnx.tar.gz
+/native/bin/DeepFilterNet-LICENSE-*.txt
 /RNNoise-LICENSE.txt
 /rust/**/target/

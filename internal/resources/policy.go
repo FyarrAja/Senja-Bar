@@ -21,6 +21,8 @@ type Config struct {
 	MemoryPercent   int      `json:"memoryPercent"`
 	IdleMinutes     int      `json:"idleMinutes"`
 	CooldownMinutes int      `json:"cooldownMinutes"`
+	// Retained for config compatibility with older builds. Balanced ignores it.
+	AutoTrimMiB int `json:"autoTrimMiB,omitempty"`
 }
 
 func (c Config) MemoryThreshold() int {
@@ -103,8 +105,27 @@ type Candidate struct {
 // Exclude known timing-sensitive tools even when minimized. This is an extra
 // guard, never a claim that executable names identify every possible game.
 func sensitive(path string) bool {
+	if gameSensitive(path) {
+		return true
+	}
+	lower := strings.ToLower(filepath.Clean(path))
+	for _, sysDir := range []string{`\windows\system32\`, `\windows\syswow64\`, `\windows\winsxs\`, `\windows\servicing\`, `\windows\immersivecontrolpanel\`} {
+		if strings.Contains(lower, sysDir) {
+			return true
+		}
+	}
 	name := strings.ToLower(filepath.Base(path))
-	for _, s := range []string{"senja", "samar", "audiodg", "dwm", "explorer", "shellexperience", "startmenuexperience", "searchhost", "textinputhost", "game", "fivem", "gta", "valorant", "cs2", "dota", "fortnite", "roblox", "minecraft", "javaw", "obs", "discord", "steam", "battle", "easyanticheat", "beservice", "vgc", "voicemeeter", "asio", "reaper", "ableton", "fl64", "resolve", "premiere", "msmpeng", "securityhealth", "nvcontainer", "radeon"} {
+	for _, s := range []string{"senja", "samar", "audiodg", "dwm", "explorer", "shellexperience", "startmenuexperience", "searchhost", "searchindexer", "textinputhost", "runtimebroker", "sihost", "ctfmon", "conhost", "dllhost", "taskhostw", "svchost", "csrss", "lsass", "winlogon", "wininit", "services", "smss", "spoolsv", "fontdrvhost", "wudfhost", "obs", "discord", "steam", "battle", "easyanticheat", "beservice", "vgc", "voicemeeter", "asio", "reaper", "ableton", "fl64", "resolve", "premiere", "msmpeng", "securityhealth", "nvcontainer", "radeon"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func gameSensitive(path string) bool {
+	name := strings.ToLower(filepath.Base(path))
+	for _, s := range []string{"game", "fivem", "gta", "valorant", "cs2", "dota", "fortnite", "roblox", "minecraft", "javaw"} {
 		if strings.Contains(name, s) {
 			return true
 		}
@@ -113,7 +134,7 @@ func sensitive(path string) bool {
 }
 
 func eligible(p Candidate, c Config, audioOK, paused bool, idle time.Duration) bool {
-	return selected(c, p.Path) && audioOK && !paused && p.Protected == "" && p.Minimized && !sensitive(p.Path) && idle >= c.IdleWait()
+	return canTrim(p, c, audioOK, paused) && idle >= c.IdleWait()
 }
 
 // Protect ancestors, descendants, and matching executables of foreground/audio

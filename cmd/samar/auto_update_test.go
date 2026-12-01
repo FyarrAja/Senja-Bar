@@ -60,12 +60,12 @@ func TestAutoInstallPreferenceMigrationPersistenceAndFailureRollback(t *testing.
 	}
 }
 func TestAutoToggleFocusAndSmoothTrack(t *testing.T) {
-	n := nativeGlassPanel{preview: true, focus: -1, pressed: -1, keyPressed: -1}
-	if n.nextFocus(5, 1) != 9 || n.nextFocus(9, 1) != 6 || n.nextFocus(6, -1) != 9 || n.nextFocus(-1, -1) != 8 {
-		t.Fatal("tab order differs from visual order")
+	n := nativeGlassPanel{preview: true, activePage: pageUpdate, focus: -1, pressed: -1, keyPressed: -1}
+	if !n.controlEnabled(9) || !n.controlEnabled(7) {
+		t.Fatal("update page controls should be enabled")
 	}
 	n.updatePhase = 2
-	if n.nextFocus(3, 1) != 8 || n.controlEnabled(9) {
+	if n.controlEnabled(9) {
 		t.Fatal("hidden toggle is focusable")
 	}
 	if nativeSwitchTrack(0) != 0xff555b66 || nativeSwitchTrack(17) != 0xff4388ff || nativeSwitchTrack(8.5) == nativeSwitchTrack(0) || nativeSwitchTrack(8.5) == nativeSwitchTrack(17) {

@@ -38,9 +38,13 @@ func TestLiveToggleStopsCaptureAndPlaybackTogether(t *testing.T) {
 	if !on.Enabled || !on.Monitor || !on.LiveMonitorRequested || on.PreviewSample || on.MonitorVolume > 50 {
 		t.Fatal("toggle did not start a fresh live session")
 	}
-	off := ToggleLive(on, true)
-	if off.Enabled || off.Monitor || off.LiveMonitorRequested || off.PreviewSample {
+	offNoCable := toggleLive(on, true, false)
+	if offNoCable.Enabled || offNoCable.Monitor || offNoCable.LiveMonitorRequested || offNoCable.PreviewSample {
 		t.Fatal("toggle left a hidden mic test running")
+	}
+	off := ToggleLive(on, true)
+	if off.Monitor || off.LiveMonitorRequested || off.PreviewSample {
+		t.Fatal("toggle kept monitor playback running")
 	}
 	if off.Input != c.Input || off.InputGain != c.InputGain || off.Deep != c.Deep {
 		t.Fatal("toggle changed voice profile")

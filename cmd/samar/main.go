@@ -20,13 +20,17 @@ func main() {
 		mic.RunWorker()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--headset-engine" {
+		mic.RunHeadsetWorker()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--native-menu" {
 		if !runNativeGlassPanel(false) {
 			os.Exit(1)
 		}
 		return
 	}
-	if len(os.Args) > 1 && (os.Args[1] == "--native-preview" || os.Args[1] == "--native-check" || os.Args[1] == "--native-control" || os.Args[1] == "--native-resource-preview" || os.Args[1] == "--native-loader-preview" || os.Args[1] == "--native-tuning-preview") {
+	if len(os.Args) > 1 && (os.Args[1] == "--native-preview" || os.Args[1] == "--native-check" || os.Args[1] == "--native-control" || os.Args[1] == "--native-resource-preview" || os.Args[1] == "--native-loader-preview") {
 		runNativeGlassPreview()
 		return
 	}
@@ -66,11 +70,10 @@ func main() {
 		return
 	}
 
-	// The engine is a single Win32 UI loop; extra Go scheduling workers do
-	// not improve its responsiveness and retain additional runtime state.
-	runtime.GOMAXPROCS(1)
-	debug.SetGCPercent(20)
-	debug.SetMemoryLimit(8 * 1024 * 1024)
+	// Bound background workers without starving Go's GC on memory-list scans.
+	runtime.GOMAXPROCS(min(2, runtime.NumCPU()))
+	debug.SetGCPercent(50)
+	debug.SetMemoryLimit(48 * 1024 * 1024)
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -86,6 +89,17 @@ func main() {
 	processMutex = ensureSingleInstance()
 	logEvent("INFO", "main", fmt.Sprintf("ensureSingleInstance mutex=%d", processMutex))
 	if processMutex == 0 {
+		existing, _, _ := findWindowW.Call(uintptr(unsafe.Pointer(utf16ptr(windowClass))), 0)
+		if existing != 0 {
+			// Opening the executable directly brings up the GUI unless launched silently.
+			if len(os.Args) <= 1 || (os.Args[1] != "--startup" && os.Args[1] != "--background" && os.Args[1] != "--silent") {
+				postMessageW.Call(existing, wmShowMenu, 0, 0)
+			}
+			return
+		}
+		if developmentBuild == "true" {
+			showError(appName, fmt.Errorf("Senja lain masih berjalan. Tutup Senja dari tray sebelum membuka build uji lokal"))
+		}
 		return
 	}
 	cfg := loadConfig()
@@ -116,6 +130,7 @@ func main() {
 	mainHwnd = hwnd
 	resourceManager = resources.Start()
 	defer mic.Disable()
+	defer mic.DisableHeadset()
 	defer resourceManager.Close()
 	stopResourceFocus := resourceManager.WatchForeground()
 	defer stopResourceFocus()
@@ -127,6 +142,7 @@ func main() {
 	}
 	trayData = &tray
 	applyStyle(cfg.style)
+	go func() { _ = mic.EnsureAutoRoute() }()
 	stopBackdropWatch := watchTaskbarBackdrop(uintptr(hwnd))
 	defer stopBackdropWatch()
 	if err := saveConfig(cfg); err != nil {
@@ -148,6 +164,9 @@ func main() {
 	// does not lower committed memory; Windows pages code back in on demand.
 	// Never repeat on a timer or while the user is interacting with the menu.
 	kernel32.NewProc("SetProcessWorkingSetSize").Call(^uintptr(0), ^uintptr(0), ^uintptr(0))
+	if len(os.Args) <= 1 || (os.Args[1] != "--startup" && os.Args[1] != "--background" && os.Args[1] != "--silent") {
+		postMessageW.Call(uintptr(hwnd), wmShowMenu, 0, 0)
+	}
 	ret := messageLoop()
 	logEvent("INFO", "main", fmt.Sprintf("exited messageLoop ret=%d", ret))
 }

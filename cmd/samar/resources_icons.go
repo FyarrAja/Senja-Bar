@@ -188,11 +188,11 @@ func (r *nativeResources) dispose() {
 }
 func (n *nativeGlassPanel) drawResourceIcon(path string, x, y int, ink uint32) {
 	if bitmap := n.resources.icons[strings.ToLower(path)]; bitmap != 0 {
-		nativeG("GdipDrawImageRectI", n.graphics, bitmap, uintptr(n.projectX(float32(x))), uintptr(y), 22, 22)
+		nativeG("GdipDrawImageRectI", n.graphics, bitmap, uintptr(n.projectX(float32(x))), uintptr(y), 32, 32)
 	} else {
 		// A consistent application glyph covers icons that the shell cannot read.
-		n.round(x+1, y+2, 20, 18, 4, 0x226f8bad, false)
-		n.round(x+1, y+2, 20, 18, 4, ink, true)
-		n.line(x+2, y+7, x+20, y+7, ink, 1)
+		n.round(x+1, y+2, 30, 28, 5, 0x226f8bad, false)
+		n.round(x+1, y+2, 30, 28, 5, ink, true)
+		n.line(x+2, y+9, x+30, y+9, ink, 1)
 	}
 }

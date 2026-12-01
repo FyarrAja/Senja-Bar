@@ -24,3 +24,11 @@ func TestRouteStatusDoesNotAppearAsLocalTest(t *testing.T) {
 		t.Fatal("active route status collapsed to local test")
 	}
 }
+
+func TestMeterKeepsAIEngineIdentity(t *testing.T) {
+	for _, engine := range []string{"RNNoise", "DeepFilterNet3", "DSP"} {
+		if got := meterKindEngine(meterEngineKind(engine)); got != engine {
+			t.Fatalf("engine %q collapsed to %q", engine, got)
+		}
+	}
+}

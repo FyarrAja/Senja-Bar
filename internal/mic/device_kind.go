@@ -24,3 +24,26 @@ func DeviceKind(name string, input bool) string {
 	}
 	return "output"
 }
+
+// IsHeadsetDevice identifies physical headset/earphone endpoints while excluding
+// virtual audio cables so automatic headset tuning never targets loopback drivers.
+func IsHeadsetDevice(name string) bool {
+	if DeviceKind(name, true) == "virtual" {
+		return false
+	}
+	if DeviceKind(name, true) == "headset" {
+		return true
+	}
+	s := strings.ToLower(name)
+	for _, word := range []string{
+		"rexus", "hyperx", "logitech", "razer", "steelseries", "fantech",
+		"corsair", "arctis", "kraken", "blackshark", "barracuda", "cloud",
+		"sennheiser", "audio-technica", "jbl", "earbud", "tws", "buds",
+		"airpods", "bluetooth",
+	} {
+		if strings.Contains(s, word) {
+			return true
+		}
+	}
+	return false
+}

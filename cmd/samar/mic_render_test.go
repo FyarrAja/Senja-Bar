@@ -46,19 +46,23 @@ func TestNativeControlPageRenders(t *testing.T) {
 	defer func() { menuDPI = oldDPI }()
 	for _, dpi := range []int32{96, 120} {
 		menuDPI = dpi
-		for _, page := range []string{"mic", "mic-auto", "mic-live", "mic-device", "mic-voice", "mic-input", "mic-preset", "mic-output", "mic-meter", "mic-route", "system", "tools", "apps", "automatic", "taskbar"} {
-			width, height := int(menuPx(nativePanelWidth)), int(menuPx(548))
+		pages := []string{"mic", "mic-auto", "mic-live", "mic-device", "mic-voice", "mic-input", "mic-preset", "mic-output", "mic-meter", "mic-route", "mic-iem", "balanced", "balanced-loading", "taskbar"}
+		if page := os.Getenv("SENJA_RENDER_PAGE"); page != "" {
+			pages = []string{page}
+		}
+		for _, page := range pages {
+			width, height := int(menuPx(nativePanelWidth)), int(menuPx(nativePanelHeight))
 			raw := make([]byte, width*height*4)
 			n := nativeGlassPanel{fonts: make(map[int]uintptr), focus: -1, pressed: -1, keyPressed: -1, w: int32(width), h: int32(height)}
 			nativeG("GdipCreateBitmapFromScan0", uintptr(width), uintptr(height), uintptr(width*4), 0x000e200b, uintptr(unsafe.Pointer(&raw[0])), uintptr(unsafe.Pointer(&n.image)))
 			nativeG("GdipGetImageGraphicsContext", n.image, uintptr(unsafe.Pointer(&n.graphics)))
 			nativeG("GdipSetSmoothingMode", n.graphics, 4)
 			nativeG("GdipSetTextRenderingHint", n.graphics, 4)
-			nativeG("GdipCreateFontFamilyFromName", uintptr(unsafe.Pointer(utf16ptr("Segoe UI"))), 0, uintptr(unsafe.Pointer(&n.family)))
+			n.family = lamoraFontFamily()
 			nativeG("GdipScaleWorldTransform", n.graphics, nativeF(float32(dpi)/96), nativeF(float32(dpi)/96), 0)
 			n.state.Style = 1
 			switch page {
-			case "mic", "mic-auto", "mic-live", "mic-device", "mic-voice", "mic-input", "mic-preset", "mic-output", "mic-meter", "mic-route":
+			case "mic", "mic-auto", "mic-live", "mic-device", "mic-voice", "mic-input", "mic-preset", "mic-output", "mic-meter", "mic-route", "mic-iem":
 				n.micPage = true
 				n.loadMic()
 				if page == "mic-auto" {
@@ -71,6 +75,9 @@ func TestNativeControlPageRenders(t *testing.T) {
 					n.mic.monitorMotion.set(17, time.Now(), true)
 				}
 				n.mic.details = page == "mic-route"
+				if page == "mic-iem" {
+					n.mic.headsetTab = true
+				}
 				kind := 0
 				if page == "mic-device" {
 					kind = 1
@@ -94,29 +101,28 @@ func TestNativeControlPageRenders(t *testing.T) {
 					n.openMicDropdown(kind)
 					n.mic.reveal.set(1, time.Now(), true)
 				}
-			case "system", "tools":
-				n.systemPage = true
-				n.system.loaded = true
-				n.system.snapshot = snapshot
-				if page == "tools" {
-					n.system.section = "tools"
-				}
-			case "apps", "automatic":
+			case "balanced", "balanced-loading":
 				n.system.loaded = true
 				n.system.snapshot = snapshot
 				n.resourcePage = true
 				n.resources.loaded = true
-				n.resources.config = resources.Load()
-				n.resources.config.AllBackground = false
-				n.resources.tuning = page == "automatic"
+				n.resources.config = resources.Config{AllBackground: true, Automatic: true}
 				if n.resources.config.Automatic {
 					n.switches[3] = 17
 				}
 				if n.resources.config.EcoCPU {
 					n.switches[4] = 17
 				}
-				n.resources.message = "Game, aplikasi aktif, dan audio tetap dilindungi."
+				n.resources.message = "Balanced memantau aplikasi latar."
+				n.resources.lastTrim = "Balanced: 1 proses, RAM turun 127.0 MiB sementara."
+				if page == "balanced-loading" {
+					n.resources.loading = true
+					n.resources.loadingStarted = time.Now()
+				}
 				for _, p := range processes {
+					if page == "balanced-loading" {
+						break
+					}
 					if len(n.resources.rows) >= 4 {
 						break
 					}
