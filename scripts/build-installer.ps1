@@ -45,7 +45,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
 
     $setupOut = Join-Path $out 'Senja-Setup.exe'
-    & $GoExe build -trimpath -ldflags="-s -w -H windowsgui -X main.buildVersion=$Version" -o $setupOut ./cmd/installer
+    & $GoExe build -tags bundled -trimpath -ldflags="-s -w -H windowsgui -X main.buildVersion=$Version" -o $setupOut ./cmd/installer
     if ($LASTEXITCODE -ne 0) { throw 'Senja-Setup.exe build failed' }
     Copy-Item -LiteralPath $setupOut -Destination (Join-Path $root 'Senja-Setup.exe') -Force
     Write-Output "INSTALLER_OK: $setupOut"

@@ -21,9 +21,6 @@ import (
 	"unsafe"
 )
 
-//go:embed payload.zip
-var payloadZip []byte
-
 //go:embed logo.png
 var logoPNG []byte
 
