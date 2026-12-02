@@ -185,6 +185,16 @@ func windowProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 			}
 			return 0
 		}
+		if wParam == 0x5356 {
+			user32.NewProc("KillTimer").Call(hwnd, wParam)
+			if globalConfig != nil && !shuttingDown && globalConfig.style != styleNormal {
+				reapplyStyleSilently(globalConfig.style)
+				if !lastStyleApplyOK {
+					user32.NewProc("SetTimer").Call(hwnd, 0x5356, 4000, 0)
+				}
+			}
+			return 0
+		}
 	case wmCommand:
 		if globalConfig != nil && !shuttingDown {
 			selectCommand(syscall.Handle(hwnd), uint32(wParam&0xFFFF), globalConfig)

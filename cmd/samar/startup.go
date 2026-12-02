@@ -36,7 +36,7 @@ func setStartup(enabled bool) error {
 	if err != nil {
 		return err
 	}
-	value, err := syscall.UTF16FromString("\"" + exe + "\"")
+	value, err := syscall.UTF16FromString("\"" + exe + "\" --startup")
 	if err != nil {
 		return err
 	}

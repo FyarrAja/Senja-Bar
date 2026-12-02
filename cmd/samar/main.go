@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"samar/internal/mic"
 	"samar/internal/resources"
+	"time"
 	"unsafe"
 )
 
@@ -129,8 +130,7 @@ func main() {
 	}
 	mainHwnd = hwnd
 	resourceManager = resources.Start()
-	defer mic.Disable()
-	defer mic.DisableHeadset()
+	defer mic.RestoreDefaultPlaybackForShutdown()
 	defer resourceManager.Close()
 	stopResourceFocus := resourceManager.WatchForeground()
 	defer stopResourceFocus()
@@ -142,7 +142,14 @@ func main() {
 	}
 	trayData = &tray
 	applyStyle(cfg.style)
-	go func() { _ = mic.EnsureAutoRoute() }()
+	if !lastStyleApplyOK && cfg.style != styleNormal {
+		user32.NewProc("SetTimer").Call(uintptr(hwnd), 0x5356, 2500, 0)
+	}
+	go func() {
+		mic.EnsureStartupAudio()
+		time.Sleep(3 * time.Second)
+		mic.EnsureStartupAudio()
+	}()
 	stopBackdropWatch := watchTaskbarBackdrop(uintptr(hwnd))
 	defer stopBackdropWatch()
 	if err := saveConfig(cfg); err != nil {

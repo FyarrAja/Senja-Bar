@@ -207,6 +207,22 @@ func Disable() error {
 	c.Route, c.RouteRequested = false, false
 	return Save(c)
 }
+
+// EnsureStartupAudio restores active mic and headset workers on boot without
+// overwriting user preferences if endpoints are still enumerating.
+func EnsureStartupAudio() {
+	c := Load()
+	if c.Enabled && (c.Route || c.Monitor) {
+		if !autoRouteAlreadyRunning(c, ReadStatus().Active) {
+			_ = Launch()
+		}
+	} else {
+		_ = EnsureAutoRoute()
+	}
+	if hc := LoadHeadset(); hc.Enabled && !ReadHeadsetStatus().Active {
+		_ = LaunchHeadset()
+	}
+}
 func writeJSON(name string, v any) error {
 	if err := os.MkdirAll(directory(), 0700); err != nil {
 		return err

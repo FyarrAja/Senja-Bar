@@ -880,6 +880,16 @@ func DisableHeadset() error {
 	return SaveHeadset(c)
 }
 
+// RestoreDefaultPlaybackForShutdown restores Windows default playback on OS
+// shutdown/restart while keeping HeadsetConfig.Enabled intact for next boot.
+func RestoreDefaultPlaybackForShutdown() {
+	c := LoadHeadset()
+	if prev := c.PreviousDefaultID; prev != "" {
+		_ = SetDefaultPlaybackEndpointID(prev)
+	}
+	_, _, _ = EnsureSafeDefaultPlayback()
+}
+
 func RunHeadsetWorker() {
 	debug.SetGCPercent(50)
 	parentExited := openParentWatchdog()
