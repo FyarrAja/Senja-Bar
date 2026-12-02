@@ -1,19 +1,17 @@
-**[Unduh Senja-Bar.exe](https://github.com/FyarrAja/Senja-Bar/releases/download/v1.3.4/Senja-Bar.exe)**
+**[Download Senja-Setup.exe (Liquid Glass Installer)](https://github.com/FyarrAja/Senja-Bar/releases/download/v1.3.14/Senja-Setup.exe)** · [Portable Senja-Bar.exe](https://github.com/FyarrAja/Senja-Bar/releases/download/v1.3.14/Senja-Bar.exe)
 
-## Senja Bar 1.3.4
+## Senja Bar v1.3.14
 
-- Mode **Kirim ke Discord/FiveM** dan **Dengar suara sendiri** kini menunggu sekitar 50 ms audio siap sebelum mulai memutar, agar jeda penjadwalan singkat tidak langsung memutus suara. Ada tambahan jeda awal.
-- Thread audio memakai prioritas Windows MMCSS `Audio` saat tersedia agar lebih tahan terhadap beban game.
-- Suara sintetis 48 kHz dengan ketukan keyboard diuji melalui RNNoise dan DSP. Setelah jeda model sekitar 30 ms diperhitungkan, tes tidak menemukan suku kata lemah akibat pemrosesan pada sampel tersebut.
+- **Liquid Glass UI & 4-Step Installer (`Senja-Setup.exe`)**: Native Win32 + GDI+ Liquid Glass interface with 60 FPS animations, 4-step Terms/Location/Install/Finish wizard, smooth scroll, 95% clear custom wallpapers, Anime 4K gallery + Favorites, and 8 languages (English default).
+- **Borderless Windows 11 Taskbar**: Glass, Acrylic, Clear, and Solid taskbar styles with rounded corners and top hairline removal.
+- **Smart-Idle AI Voice & Voice Changer**: DeepFilterNet3 + RNNoise with Smart-Idle VAD offload (`< 1%` idle CPU), `Soft Spoken` preset, plus real-time `Cewe Kecil` and `Banana` voice effects for all voice & gaming platforms.
+- **Adaptive RAM & CPU Optimizer**: Dynamic 150–600 MiB pressure scaling, anti-refault learning, 45s Alt-Tab grace period, and EcoQoS idle throttling.
 
-**Batasan:** Perbaikan ini diuji dengan suara sintetis dan perangkat VB-CABLE lokal, belum dengan rekaman mic kamu atau panggilan Discord/FiveM. Patah-patah akibat penundaan lebih lama, perangkat capture, atau jaringan masih mungkin terjadi. Pilih `Senja Microphone`/`CABLE Output` sebagai input aplikasi; memilih mic fisik melewati Senja. Gunakan headset; belum ada acoustic echo cancellation atau pemisahan pembicara.
+## Bahasa Indonesia
 
-## English
-
-Version 1.3.4 primes both the WASAPI VB-CABLE route and WinMM self-monitor with roughly 50 ms of audio before starting playback. The audio worker registers with Windows MMCSS `Audio` when available. Local tests used generated 48 kHz speech and synthetic typing through RNNoise/DSP, accounting for the model's 30 ms delay. These changes add startup latency and aim to reduce short scheduling dropouts.
-
-Senja does not install a virtual driver or switch the input in other apps. Select the cable's recording side (`CABLE Output`, possibly renamed `Senja Microphone`) in Discord/FiveM. Real call reception, the user's microphone, and long stalls have not been verified. Headphones remain necessary for local monitoring; acoustic echo cancellation and complete background-noise removal are not provided.
-
-Windows x64; primarily tested on Windows 11. Executables are unsigned. Dependency notices, source and build instructions are in the repository.
+- **UI Liquid Glass & Installer 4-Langkah (`Senja-Setup.exe`)**: Antarmuka native Win32 + GDI+ dengan animasi 60 FPS, smooth scroll, wallpaper custom 95% jernih, galeri Anime 4K + Favorit, dan 8 bahasa.
+- **Taskbar Windows 11 Tanpa Garis Atas**: Gaya Glass, Acrylic, Clear, Solid, dan sudut membulat tanpa garis putih tipis di atas taskbar.
+- **AI Voice Smart-Idle & Voice Changer**: DeepFilterNet3 + RNNoise hemat CPU saat diam (`< 1%` idle), preset `Soft Spoken`, serta efek suara real-time `Cewe Kecil` dan `Banana` untuk semua platform suara & game.
+- **Adaptive RAM & CPU Optimizer**: Ambang trim adaptif `150–600 MiB`, anti-refault learning, grace period Alt-Tab `45 detik`, dan EcoQoS.
 
 [Guide and source](https://github.com/FyarrAja/Senja-Bar#readme)

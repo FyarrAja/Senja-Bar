@@ -41,10 +41,12 @@ jobs:
           node --test scripts/test-menu-commands.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Menu command tests failed' }
           ./scripts/package-release.ps1 -Version $version
+          ./scripts/build-installer.ps1 -Version $version -GoExe go
       - uses: actions/upload-artifact@v4
         with:
           name: Senja-Bar-windows-x64
           path: |
+            dist/Senja-Setup.exe
             dist/Senja-Bar-windows-x64.zip
             dist/Senja-Bar.exe
             dist/SHA256SUMS.txt
@@ -57,9 +59,9 @@ jobs:
         run: |
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:GITHUB_REF_NAME dist/Senja-Bar.exe dist/Senja-Bar-windows-x64.zip dist/SHA256SUMS.txt dist/TranslucentTB-*-source.zip --clobber
+            gh release upload $env:GITHUB_REF_NAME dist/Senja-Setup.exe dist/Senja-Bar.exe dist/Senja-Bar-windows-x64.zip dist/SHA256SUMS.txt dist/TranslucentTB-*-source.zip --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME dist/Senja-Bar.exe dist/Senja-Bar-windows-x64.zip dist/SHA256SUMS.txt dist/TranslucentTB-*-source.zip --verify-tag --title "Senja Bar $env:GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+            gh release create $env:GITHUB_REF_NAME dist/Senja-Setup.exe dist/Senja-Bar.exe dist/Senja-Bar-windows-x64.zip dist/SHA256SUMS.txt dist/TranslucentTB-*-source.zip --verify-tag --title "Senja Bar $env:GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
           }
           if ($LASTEXITCODE -ne 0) { throw 'Release publish failed' }
 

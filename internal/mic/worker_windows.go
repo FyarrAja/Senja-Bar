@@ -339,11 +339,11 @@ func RunWorker() {
 		now := time.Now()
 		s := Status{Active: session.Active(), Level: session.Level(), Message: "Uji mic aktif · pemrosesan lokal Senja", Engine: session.Engine(), Updated: now}
 		if c.Route && c.Monitor {
-			s.Message = "Dengar sendiri & kirim ke Discord/FiveM aktif"
+			s.Message = "Dengar sendiri & kirim ke semua aplikasi aktif"
 		} else if c.Monitor {
 			s.Message = "Dengar langsung aktif · gunakan headset"
 		} else if c.Route {
-			s.Message = "Kirim ke input virtual aktif · pilih CABLE Output di Discord/FiveM"
+			s.Message = "Kirim ke input virtual aktif · pilih CABLE Output di aplikasi suara/game"
 		}
 		if c.PreviewSample {
 			switch session.previewStage.Load() {

@@ -21,7 +21,7 @@ func updatePresentation(phase uint32, pending bool, version string) (label, deta
 	case 3:
 		detail = "Memasang…"
 	case 4:
-		return "Cek update", "v" + strings.TrimPrefix(version, "v") + " · terbaru", true, false
+		return "Cek update", "v" + strings.TrimPrefix(version, "v") + " · latest", true, false
 	case 5:
 		if pending {
 			return "Perbarui", "Coba lagi", true, true
