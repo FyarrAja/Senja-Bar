@@ -64,7 +64,6 @@ func (n *nativeGlassPanel) drawSidebarPNGRect(name string, x, y, w, h int) bool 
 		sidebarIconPixels[name] = pix
 	}
 	x = int(n.projectX(float32(x)))
-	nativeG("GdipSetInterpolationMode", n.graphics, 7)
 	nativeG("GdipDrawImageRectI", n.graphics, bmp, uintptr(x), uintptr(y), uintptr(w), uintptr(h))
 	return true
 }

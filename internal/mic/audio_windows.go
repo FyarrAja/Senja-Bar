@@ -101,6 +101,7 @@ type Session struct {
 	monitorVolume       atomic.Int32
 	smartVoice          atomic.Bool
 	headsetMode         atomic.Bool
+	voiceEffect         atomic.Int32
 	samplePreview       bool
 	previewStage        atomic.Int32
 	playbackSubmissions atomic.Uint32
@@ -182,6 +183,16 @@ func (s *Session) SetMonitorVolume(volume int) {
 		volume = min(volume, 50)
 	}
 	s.monitorVolume.Store(int32(max(0, min(100, volume))))
+}
+func (s *Session) SetVoiceEffect(effect string) {
+	switch effect {
+	case "cewe":
+		s.voiceEffect.Store(1)
+	case "banana":
+		s.voiceEffect.Store(2)
+	default:
+		s.voiceEffect.Store(0)
+	}
 }
 func (s *Session) playbackScale() float64 {
 	mode := s.desiredMode.Load()
@@ -528,14 +539,16 @@ func (s *Session) run(input, output uint32, ready chan<- error) (err error) {
 					maxAbs = v
 				}
 			}
-			if maxAbs >= 36 {
+			// When the gate is closed, monitor with lightweight RNNoise VAD (<0.5% CPU)
+			// and only wake heavy DeepFilterNet3 inference when speech/signal rises.
+			roomCeiling := max(int32(48), min(int32(160), int32(p.quietFloor*32768*1.5)))
+			if maxAbs >= roomCeiling || p.hold > 0 {
 				silentFrames = 0
 			} else if silentFrames < 1000 {
 				silentFrames++
 			}
-			// Skip heavy ONNX neural inference during sustained silence once the gate is closed.
-			idleSilent := silentFrames >= 80 && p.hold == 0
-			if deepFilter != nil && !idleSilent {
+			idleGateClosed := silentFrames >= 40 && p.hold == 0 && p.gain < 0.015
+			if deepFilter != nil && !idleGateClosed {
 				strength := int(s.noiseReduction.Load())
 				if strength != lastAIStrength {
 					if err = deepFilter.SetStrength(strength); err != nil {
@@ -545,8 +558,17 @@ func (s *Session) run(input, output uint32, ready chan<- error) (err error) {
 				}
 			}
 			smartVoice := s.smartVoice.Load()
-			if idleSilent {
-				p.SpeechProbability = 0
+			if idleGateClosed && neural != nil {
+				// Lightweight VAD probe on copy so processBuf stays clean if speech starts next frame.
+				copy(vadInput[:], processBuf[:n])
+				prob := neural.Process(vadInput[:])
+				p.SpeechProbability = prob
+				if prob >= 0.08 && deepFilter != nil && n == len(vadInput) {
+					silentFrames = 0
+					if err = deepFilter.Process(processBuf[:n]); err != nil {
+						return
+					}
+				}
 			} else if neural != nil {
 				if deepFilter != nil && n == len(vadInput) {
 					if err = deepFilter.Process(processBuf[:n]); err != nil {
@@ -568,6 +590,14 @@ func (s *Session) run(input, output uint32, ready chan<- error) (err error) {
 			p.NoiseReduction = int(s.noiseReduction.Load())
 			p.SmartVoice = smartVoice
 			p.HeadsetMode = s.headsetMode.Load()
+			switch s.voiceEffect.Load() {
+			case 1:
+				p.VoiceEffect = "cewe"
+			case 2:
+				p.VoiceEffect = "banana"
+			default:
+				p.VoiceEffect = ""
+			}
 			s.peak.Store(uint32(p.Process(processBuf[:n]) * 100))
 			if s.samplePreview {
 				skip := min(previewWarmup, n)

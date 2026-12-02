@@ -329,22 +329,22 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 		n.drawHeadsetTab(ink, muted, card)
 		return
 	}
-	n.drawFluentHero("Mikrofon", "", ink, muted, false)
+	n.drawFluentHero(n.tr("Mikrofon"), "", ink, muted, false)
 
 	// Card 1: Perangkat input + Level sinyal
 	n.drawFluentCard(24, 72, 690, 96, 12, card, t.line)
-	n.text("Perangkat input", 42, 86, 200, 20, 13, true, ink)
+	n.text(n.tr("Perangkat input"), 42, 86, 200, 20, 13, true, ink)
 	saved := n.beginPress(49)
 	n.drawFluentCard(42, 114, 300, 36, 6, t.subtle, t.lineStrong)
 	name := m.config.Input
 	if name == "" {
-		name = "Mikrofon default Windows"
+		name = n.tr("Mikrofon default Windows")
 	}
 	n.drawText(name, 54, 122, 260, 20, 11, false, ink, false, true)
 	n.drawFluentChevron(324, 132, true, muted)
 	n.endPress(saved)
 
-	n.text("Level sinyal", 390, 86, 150, 18, 11, false, muted)
+	n.text(n.tr("Level sinyal"), 390, 86, 150, 18, 11, false, muted)
 	n.drawText(micDBLabel(m.level.value), 618, 86, 72, 18, 10, true, muted, false, true)
 	n.round(390, 128, 300, 6, 3, t.well, false)
 	levelFrac := micMeterFraction(m.level.value)
@@ -354,17 +354,21 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 
 	// Card 2: Pengaturan suara
 	n.drawFluentCard(24, 182, 366, 224, 12, card, t.line)
-	n.text("Pengaturan suara", 42, 198, 220, 22, 13, true, ink)
-	preset := "Kustom"
+	n.text(n.tr("Pengaturan suara"), 42, 198, 220, 22, 13, true, ink)
+	preset := n.tr("Kustom")
 	if index := mic.PresetIndex(m.config); index >= 0 {
 		preset = mic.Presets[index].Name
 	}
 	gateVal := fmt.Sprintf("%d dB", m.config.Gate)
 	if m.config.SmartVoice {
-		gateVal = "Otomatis"
+		gateVal = n.tr("Otomatis")
 	}
 	charVal := "Natural"
-	if m.config.Deep {
+	if m.config.VoiceEffect == "cewe" {
+		charVal = "Cewe Kecil"
+	} else if m.config.VoiceEffect == "banana" {
+		charVal = "Banana"
+	} else if m.config.Deep {
 		charVal = "Bass"
 	} else if m.config.HeadsetAuto {
 		charVal = "Headset"
@@ -374,11 +378,11 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 		lbl string
 		val string
 	}{
-		{65, "Preset suara", preset},
-		{64, "Level input", fmt.Sprintf("%d%%", m.config.InputGain)},
-		{50, "Gate ucapan", gateVal},
-		{51, "Karakter suara", charVal},
-		{68, "Volume dengar", fmt.Sprintf("%d%%", m.config.MonitorVolume)},
+		{65, n.tr("Preset suara"), preset},
+		{64, n.tr("Level input"), fmt.Sprintf("%d%%", m.config.InputGain)},
+		{50, n.tr("Gate ucapan"), gateVal},
+		{51, n.tr("Karakter suara"), charVal},
+		{68, n.tr("Volume dengar"), fmt.Sprintf("%d%%", m.config.MonitorVolume)},
 	}
 	for i, row := range voiceRows {
 		y := 226 + i*36
@@ -392,7 +396,7 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 
 	// Card 3: Pemrosesan lokal
 	n.drawFluentCard(406, 182, 308, 224, 12, card, t.line)
-	n.text("Pemrosesan lokal", 424, 198, 220, 22, 13, true, ink)
+	n.text(n.tr("Pemrosesan lokal"), 424, 198, 220, 22, 13, true, ink)
 	saved = n.beginPress(54)
 	aiSelected := m.aiAvailable && m.config.AIEngine != "rnnoise"
 	liteFill, liteEdge := t.accentSoft, uint32(0x78ffffff)
@@ -422,7 +426,7 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 	n.endPress(saved)
 
 	saved = n.beginPress(70)
-	n.text("Dengar suara sendiri", 424, 290, 200, 20, 11, false, ink)
+	n.text(n.tr("Dengar suara sendiri"), 424, 290, 200, 20, 11, false, ink)
 	position := 0.0
 	if m.config.Monitor && s.Active {
 		position = 17
@@ -431,7 +435,7 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 	n.drawFluentSwitch(652, 290, m.monitorMotion.value)
 	n.endPress(saved)
 
-	n.text("Rute Discord / FiveM\nMemerlukan VB-CABLE.", 424, 336, 260, 36, 10, false, muted)
+	n.text(n.tr("Rute semua aplikasi\nMemerlukan VB-CABLE."), 424, 336, 260, 36, 10, false, muted)
 	n.drawMicDropdown(ink, muted)
 }
 func (n *nativeGlassPanel) drawHeadsetTab(ink, muted, card uint32) {

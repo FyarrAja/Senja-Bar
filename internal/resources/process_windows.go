@@ -15,6 +15,28 @@ import (
 var k32 = windows.NewLazySystemDLL("kernel32.dll")
 var u32 = windows.NewLazySystemDLL("user32.dll")
 var getSystemTimes = k32.NewProc("GetSystemTimes")
+var globalMemoryStatusEx = k32.NewProc("GlobalMemoryStatusEx")
+
+type memoryStatusEx struct {
+	length               uint32
+	memoryLoad           uint32
+	totalPhys            uint64
+	availPhys            uint64
+	totalPageFile        uint64
+	availPageFile        uint64
+	totalVirtual         uint64
+	availVirtual         uint64
+	availExtendedVirtual uint64
+}
+
+func systemMemoryPercent() int {
+	var m memoryStatusEx
+	m.length = uint32(unsafe.Sizeof(m))
+	if r, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m))); r != 0 {
+		return int(m.memoryLoad)
+	}
+	return 60
+}
 
 func readSystemCPUTimes() (systemCPUTimes, bool) {
 	var idle, kernel, user windows.Filetime

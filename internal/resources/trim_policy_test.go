@@ -201,3 +201,26 @@ func TestOnlyForegroundWindowBlocksBackgroundMinimizedFlag(t *testing.T) {
 		t.Fatal("iconic window should be background-eligible")
 	}
 }
+
+func TestAdaptiveTrimConfigAndRefaultBackoff(t *testing.T) {
+	if th, b := adaptiveTrimConfig(40); th != 600 || b != 4 {
+		t.Fatalf("low RAM got (%d,%d), want (600,4)", th, b)
+	}
+	if th, b := adaptiveTrimConfig(65); th != 400 || b != 6 {
+		t.Fatalf("normal RAM got (%d,%d), want (400,6)", th, b)
+	}
+	if th, b := adaptiveTrimConfig(82); th != 200 || b != 8 {
+		t.Fatalf("high RAM got (%d,%d), want (200,8)", th, b)
+	}
+	if th, b := adaptiveTrimConfig(90); th != 150 || b != 10 {
+		t.Fatalf("critical RAM got (%d,%d), want (150,10)", th, b)
+	}
+	c := Config{AllBackground: true, Automatic: true}
+	p := Candidate{PID: 10, Path: "app.exe", WorkingSet: 350 * MiB, Minimized: true}
+	if trimRequestedSmart(p, c, false, 350*MiB, 100*MiB, 200, 0) != true {
+		t.Fatal("expected clean candidate with +250 MiB growth to trim")
+	}
+	if trimRequestedSmart(p, c, false, 350*MiB, 100*MiB, 200, 2) != false {
+		t.Fatal("expected refault-striked candidate (min growth 512 MiB) to back off")
+	}
+}

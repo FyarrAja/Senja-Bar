@@ -302,13 +302,7 @@ func (n *nativeGlassPanel) acceptResourceScan() {
 			if index >= 0 && index < len(r.visibleRows()) {
 				oldFocusPath = r.visibleRows()[index].path
 			}
-			trimmable := make([]resourceRow, 0, len(result.rows))
-			for _, row := range result.rows {
-				if row.canTrim(r.config) {
-					trimmable = append(trimmable, row)
-				}
-			}
-			r.acceptRows(trimmable)
+			r.acceptRows(result.rows)
 			if index >= 0 && (index >= len(r.visibleRows()) || !strings.EqualFold(oldFocusPath, r.visibleRows()[index].path) || !n.controlEnabled(n.focus)) {
 				n.focus = -1
 			}
@@ -374,6 +368,7 @@ func (n *nativeGlassPanel) resourceAction(command uint32) bool {
 		picked = values[i]
 		command = n.resources.optionOpen
 		n.resources.optionOpen = 0
+		n.move(&n.scopeDropdownMotion, 0)
 		n.focus = -1
 		n.triggerPageReveal()
 	}
@@ -406,7 +401,10 @@ func (n *nativeGlassPanel) resourceAction(command uint32) bool {
 			if n.hwnd != 0 && len(n.resources.rows) == 0 {
 				n.scanResources(true)
 			}
-			user32.NewProc("SetTimer").Call(n.hwnd, 0x5253, 5000, 0)
+			if !n.system.loaded && !n.system.busy {
+				n.readSystem()
+			}
+			user32.NewProc("SetTimer").Call(n.hwnd, 0x5253, 1200, 0)
 			n.syncResourceLoader()
 		} else {
 			user32.NewProc("KillTimer").Call(n.hwnd, 0x5253)
@@ -585,6 +583,12 @@ func (n *nativeGlassPanel) drawSidebar(ink, muted, card uint32) {
 			n.drawSidebarPNG(navIcons[j], -160, y+12, 18)
 		} else {
 			n.updateIcon(-158, y+14, textColor)
+			if n.updateAvailable || n.showReadyPrompt() {
+				// Clean static glass-matching "New" badge neatly inside the right edge of Update.
+				n.round(-72, y+12, 34, 18, 6, t.accentSoft, false)
+				n.round(-72, y+12, 34, 18, 6, t.lineStrong, true)
+				n.drawText("New", -72, y+12, 34, 18, 8, true, t.ink, true)
+			}
 		}
 		n.drawText(label, -132, y+10, 100, 22, 12, selectedRow == j, textColor, false, true)
 		n.endPress(saved)
@@ -594,21 +598,21 @@ func (n *nativeGlassPanel) drawResources(ink, muted, card, group uint32) {
 	t := n.tokens()
 	r := &n.resources
 	n.layoutResourceControls()
-	subtitle := "Kelola aplikasi latar dengan perlindungan aplikasi aktif"
-	if n.system.loaded && n.system.snapshot.Error == "" {
-		d := n.system.snapshot
-		subtitle = fmt.Sprintf("RAM %.1f / %.1f GB  ·  CPU sistem %.0f%%", d.RAMTotalGB-d.RAMFreeGB, d.RAMTotalGB, d.CPULoad)
-	}
-	n.drawFluentHero("RAM & CPU", subtitle, ink, muted, false)
+	n.drawFluentHero(n.tr("RAM & CPU"), n.tr("Kelola aplikasi latar & pantau performa real-time"), ink, muted, false)
 	n.drawFluentCard(resourceListX, resourceListY, resourceListWidth, resourceListHeight, 12, card, t.line)
-	n.text("Daftar aplikasi", resourceListX+16, resourceListY+12, 200, 20, 13, true, ink)
+	n.text(n.tr("Daftar aplikasi"), resourceListX+16, resourceListY+12, 200, 20, 13, true, ink)
 	n.drawResourceScope(ink, muted, card)
 	n.drawResourceSearch(ink, muted, card)
 	n.drawBalancedControls(ink, muted, group)
-	n.text("Aplikasi", 38, 158, 180, 16, 10, true, t.ink2)
-	n.text("RAM", 268, 158, 70, 16, 10, true, t.ink2)
-	n.text("Tindakan", 354, 158, 86, 16, 10, true, t.ink2)
-	n.line(36, 176, resourceListX+resourceListWidth-14, 176, t.line, 1)
+	n.drawRealtimeAnalyticsCard(ink, muted, card, t.line)
+	dropShift := int(48*n.scopeDropdownMotion.value + 0.5)
+	if r.optionOpen == 320 && dropShift == 0 {
+		dropShift = 48
+	}
+	n.text(n.tr("Aplikasi"), 38, 158+dropShift, 180, 16, 10, true, t.ink2)
+	n.text("RAM", 268, 158+dropShift, 70, 16, 10, true, t.ink2)
+	n.text(n.tr("Tindakan"), 354, 158+dropShift, 86, 16, 10, true, t.ink2)
+	n.line(36, 176+dropShift, resourceListX+resourceListWidth-14, 176+dropShift, t.line, 1)
 	if !r.loading {
 		rows := r.visibleRows()
 		maxScroll := max(0, (len(rows)-resourcePageSize)*resourceRowHeight)
@@ -617,13 +621,14 @@ func (n *nativeGlassPanel) drawResources(ink, muted, card, group uint32) {
 			n.move(&n.resourceScroll, n.resourceTarget)
 		}
 		scrollY := int(n.resourceScroll.value + 0.5)
-		viewH := resourcePageSize * resourceRowHeight
+		rowStartY := resourceRowY + dropShift
+		viewH := max(resourceRowHeight, resourcePageSize*resourceRowHeight-dropShift)
 		var listClip uint32
 		nativeG("GdipSaveGraphics", n.graphics, uintptr(unsafe.Pointer(&listClip)))
-		nativeG("GdipSetClipRect", n.graphics, nativeF(float32(resourceListX+4)), nativeF(float32(resourceRowY)), nativeF(float32(resourceListWidth-8)), nativeF(float32(viewH)), 1)
+		nativeG("GdipSetClipRect", n.graphics, nativeF(float32(resourceListX+4)), nativeF(float32(rowStartY)), nativeF(float32(resourceListWidth-8)), nativeF(float32(viewH)), 1)
 		for i, row := range rows {
-			y := resourceRowY + i*resourceRowHeight - scrollY
-			if y+resourceRowHeight < resourceRowY || y > resourceRowY+viewH {
+			y := rowStartY + i*resourceRowHeight - scrollY
+			if y+resourceRowHeight < rowStartY || y > rowStartY+viewH {
 				continue
 			}
 			j := i - r.offset
@@ -662,7 +667,7 @@ func (n *nativeGlassPanel) drawResources(ink, muted, card, group uint32) {
 				n.line(36, y+resourceRowHeight-1, resourceListX+resourceListWidth-14, y+resourceRowHeight-1, t.line, 1)
 			}
 			canTrim := row.canTrim(r.config)
-			actionText, actionColor := "Dilindungi", t.ink2
+			actionText, actionColor := "—", muted
 			if canTrim {
 				actionText, actionColor = "Trim", t.accentText
 			}
@@ -681,9 +686,9 @@ func (n *nativeGlassPanel) drawResources(ink, muted, card, group uint32) {
 	if r.loading {
 		n.drawResourceCubeLoader(t.accentText)
 	} else if len(r.visibleRows()) == 0 {
-		empty := "Belum ada aplikasi. Tekan Muat ulang."
+		empty := n.tr("Belum ada aplikasi. Tekan Muat ulang.")
 		if r.query != "" {
-			empty = "Aplikasi tidak ditemukan.\nCoba nama lain atau hapus pencarian."
+			empty = n.tr("Aplikasi tidak ditemukan.\nCoba nama lain atau hapus pencarian.")
 		}
 		n.drawText(empty, resourceListX+16, 216, resourceListWidth-32, 80, 11, false, muted, true)
 	}

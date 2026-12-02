@@ -18,7 +18,7 @@ var Presets = []Preset{
 	{"Ruangan bising", "Mengurangi sensitivitas input", 75, -26, false, 90, false},
 	{"Suara pelan", "Memperkuat input mikrofon", 125, -44, false, 55, false},
 	{"Fokus bicara", "Level ucapan dengan gate lebih tegas", 100, -32, false, 90, false},
-	{"Bass otomatis", "Bass dan level suara terkendali", 100, -38, true, 85, true},
+	{"Soft Spoken", "Hangat, kalem, & bebas noise", 100, -36, true, 92, true},
 }
 
 func ApplyPreset(c Config, index int) Config {

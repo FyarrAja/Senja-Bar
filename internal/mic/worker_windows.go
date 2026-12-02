@@ -28,6 +28,7 @@ type Config struct {
 	MonitorVolume        int
 	SmartVoice           bool
 	HeadsetAuto          bool
+	VoiceEffect          string `json:",omitempty"`
 	NeuralSuppression    bool
 	AIEngine             string
 	PreviewSample        bool
@@ -319,6 +320,7 @@ func RunWorker() {
 	session.SetMonitorVolume(c.MonitorVolume)
 	session.SetSmartVoice(c.SmartVoice)
 	session.SetHeadsetMode(c.HeadsetAuto)
+	session.SetVoiceEffect(c.VoiceEffect)
 	meter := openMeter(true)
 	defer meter.close()
 	defer func() { meter.publish(Status{Updated: time.Now()}) }()
@@ -440,6 +442,7 @@ func RunWorker() {
 		session.SetMonitorVolume(next.MonitorVolume)
 		session.SetSmartVoice(next.SmartVoice)
 		session.SetHeadsetMode(next.HeadsetAuto)
+		session.SetVoiceEffect(next.VoiceEffect)
 	}
 }
 

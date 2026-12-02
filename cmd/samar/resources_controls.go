@@ -17,6 +17,7 @@ func resourceOptionValues(command uint32) []int {
 func (n *nativeGlassPanel) openResourceOptions(command uint32) {
 	n.layoutResourceControls()
 	n.resources.optionOpen = command
+	n.move(&n.scopeDropdownMotion, 1)
 	values := resourceOptionValues(command)
 	for i := range values {
 		nativeControlBoxes[30+i] = [4]int{38, 156 + i*44, 210, 44}
@@ -85,10 +86,10 @@ func (n *nativeGlassPanel) drawBalancedControls(ink, muted, group uint32) {
 	t := n.tokens()
 	c := n.resources.config
 	n.drawFluentCard(470, 82, 244, 256, 12, group, t.line)
-	n.text("Aturan otomatis", 486, 94, 210, 20, 13, true, ink)
+	n.text(n.tr("Aturan otomatis"), 486, 94, 210, 20, 13, true, ink)
 	n.line(486, 120, 698, 120, t.line, 1)
-	details := []string{fmt.Sprintf("Mulai %d MiB per aplikasi", c.AutoTrimThresholdMiB()), fmt.Sprintf("EcoQoS setelah idle %d menit", int(c.IdleWait()/time.Minute))}
-	for j, label := range []string{"Balanced RAM", "Hemat CPU"} {
+	details := []string{n.tr("Adaptif 200–600 MiB sesuai beban RAM"), fmt.Sprintf("EcoQoS setelah idle %d menit", int(c.IdleWait()/time.Minute))}
+	for j, label := range []string{n.tr("Balanced RAM"), n.tr("Hemat CPU")} {
 		x, y, w := 470, 120+j*108, 244
 		if j == 1 {
 			n.line(x+16, y, x+w-16, y, t.line, 1)
@@ -106,12 +107,12 @@ func (n *nativeGlassPanel) drawResourceControls(ink, muted uint32) {
 	b := nativeControlBoxes[22]
 	n.round(b[0], b[1], b[2], b[3], 8, t.accentSoft, false)
 	n.round(b[0], b[1], b[2], b[3], 8, 0x78ffffff, true)
-	n.drawText("Trim sekarang", b[0], b[1], b[2], b[3], 12, true, t.ink, true)
+	n.drawText(n.tr("Trim sekarang"), b[0], b[1], b[2], b[3], 12, true, t.ink, true)
 	n.endPress(saved)
 	saved = n.beginPress(23)
 	b = nativeControlBoxes[23]
 	n.drawFluentCard(b[0], b[1], b[2], b[3], 8, t.subtle, t.lineStrong)
-	n.drawText("Muat ulang", b[0], b[1], b[2], b[3], 12, true, ink, true)
+	n.drawText(n.tr("Muat ulang"), b[0], b[1], b[2], b[3], 12, true, ink, true)
 	n.endPress(saved)
 	n.drawResourceOptions(ink, muted)
 }
@@ -121,29 +122,38 @@ func (n *nativeGlassPanel) drawResourceScope(ink, muted, card uint32) {
 	saved := n.beginPress(37)
 	b := nativeControlBoxes[37]
 	n.drawFluentCard(b[0], b[1], b[2], b[3], 6, t.subtle, t.lineStrong)
-	label := "Pilih aplikasi"
+	label := n.tr("Pilih aplikasi")
 	if n.resources.config.AllBackground {
-		label = "Semua aplikasi"
+		label = n.tr("Semua aplikasi")
 	}
 	n.drawText(label, b[0]+12, b[1]+7, b[2]-32, b[3]-12, 11, true, ink, false, true)
 	n.drawFluentChevron(b[0]+b[2]-16, b[1]+b[3]/2, true, muted)
 	n.endPress(saved)
 }
 func (n *nativeGlassPanel) drawResourceOptions(ink, muted uint32) {
-	if n.resources.optionOpen != 320 {
+	v := n.scopeDropdownMotion.value
+	if n.resources.optionOpen != 320 && v <= 0.01 {
 		return
 	}
 	t := n.tokens()
-	x := nativeControlBoxes[30][0] - 4
-	y := nativeControlBoxes[30][1] - 6
-	width := nativeControlBoxes[30][2] + 8
-	n.round(x-2, y-2, width+4, 102, 10, 0x36000000, false)
-	n.drawFluentCard(x, y, width, 98, 9, 0xee2e2e34, t.lineStrong)
+	dy := int((1 - v) * 8)
+	gx, gy, gw, gh := 36, 156-dy, 404, 42
+	n.drawFluentCard(gx, gy, gw, gh, 10, scaleAlpha(t.card, v), scaleAlpha(t.lineStrong, v))
 	selected := 0
 	if n.resources.config.AllBackground {
 		selected = 1
 	}
-	n.drawScopeChoices(x, y, width, selected, ink, muted, t.accentSoft)
+	nativeControlBoxes[30] = [4]int{gx + 6, gy + 5, 192, 32}
+	nativeControlBoxes[31] = [4]int{gx + 206, gy + 5, 192, 32}
+	for i, label := range []string{n.tr("Pilih aplikasi"), n.tr("Semua aplikasi")} {
+		b := nativeControlBoxes[30+i]
+		bg, bd := t.well, t.line
+		if i == selected || (n.keyboardFocus && n.focus == 30+i) {
+			bg, bd = t.accentSoft, t.lineStrong
+		}
+		n.drawFluentCard(b[0], b[1], b[2], b[3], 8, scaleAlpha(bg, v), scaleAlpha(bd, v))
+		n.drawText(label, b[0], b[1], b[2], b[3], 10, i == selected, scaleAlpha(ink, v), true)
+	}
 }
 
 func (n *nativeGlassPanel) drawScopeIcon(all bool, x, y int, color uint32) {

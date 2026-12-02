@@ -59,16 +59,33 @@ func (n *nativeGlassPanel) move(m *nativeMotion, target float64) {
 		n.ensureAnimationTicker()
 	}
 }
+func scaleAlpha(argb uint32, v float64) uint32 {
+	if v >= 1 {
+		return argb
+	}
+	if v <= 0 {
+		return argb & 0x00ffffff
+	}
+	a := uint32(float64(argb>>24) * v)
+	return (a << 24) | (argb & 0x00ffffff)
+}
+
 func (n *nativeGlassPanel) advanceMotion(now time.Time) bool {
 	active := n.navMotion.advance(now, 16)
 	active = n.pageReveal.advance(now, 14) || active
 	active = n.tabMotion.advance(now, 30) || active
-	active = n.mic.reveal.advance(now, 36) || active
+	active = n.mic.reveal.advance(now, 22) || active
+	if n.mic.dropdown == 0 && n.mic.reveal.value <= 0.01 {
+		n.mic.closingDropdown = 0
+	}
 	active = n.mic.monitorMotion.advance(now, 32) || active
 	active = n.bgGalleryScroll.advance(now, 14) || active
 	active = n.resourceScroll.advance(now, 14) || active
 	active = n.aboutScroll.advance(now, 14) || active
 	active = n.closePromptMotion.advance(now, 18) || active
+	active = n.langDropdownMotion.advance(now, 20) || active
+	active = n.scopeDropdownMotion.advance(now, 20) || active
+	active = n.searchFocusMotion.advance(now, 20) || active
 	for i := range n.hovers {
 		active = n.hovers[i].advance(now, 22) || active
 	}

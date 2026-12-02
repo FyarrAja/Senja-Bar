@@ -61,19 +61,24 @@ type nativeGlassPanel struct {
 	aboutScroll                                                nativeMotion
 	langCode                                                   string
 	langDropdownOpen                                           bool
+	langDropdownMotion                                         nativeMotion
+	scopeDropdownMotion                                        nativeMotion
+	searchFocusMotion                                          nativeMotion
 	langOffset                                                 int
-	simUpdateActive                                            bool
 	closePromptOpen                                            bool
 	closePromptMotion                                          nativeMotion
 	resourcePage                                               bool
 	micPage                                                    bool
 	mic                                                        nativeMic
 	system                                                     nativeSystem
+	systemHistory                                              []systemMetricPoint
+	systemHistoryAt                                            time.Time
 	resources                                                  nativeResources
 	localResources                                             *resources.Manager
 	preview                                                    bool
 	keyboardFocus                                              bool
 	projected                                                  bool
+	hasRendered                                                bool
 	parent                                                     uintptr
 	actual, desired                                            cssState
 	busy                                                       uint32
@@ -345,21 +350,13 @@ func (n *nativeGlassPanel) choose(command uint32) {
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "https://github.com/FyarrAja").Start()
 		return
 	}
-	if command == cmdSimUpdate {
-		n.startUpdateSimulation()
-		return
-	}
-	if n.simUpdateActive && (command == cmdRefresh || command == cmdCheckUpdates) {
-		n.simUpdateActive = false
-		n.updatePhase = 0
-		n.updateAvailable = false
-		if n.hwnd != 0 {
-			user32.NewProc("InvalidateRect").Call(n.hwnd, 0, 0)
-		}
-		return
-	}
 	if command == cmdLangDropdown {
 		n.langDropdownOpen = !n.langDropdownOpen
+		if n.langDropdownOpen {
+			n.move(&n.langDropdownMotion, 1)
+		} else {
+			n.move(&n.langDropdownMotion, 0)
+		}
 		if n.hwnd != 0 {
 			user32.NewProc("InvalidateRect").Call(n.hwnd, 0, 0)
 		}
@@ -374,6 +371,7 @@ func (n *nativeGlassPanel) choose(command uint32) {
 			_ = saveConfig(cfg)
 		}
 		n.langDropdownOpen = false
+		n.move(&n.langDropdownMotion, 0)
 		if n.hwnd != 0 {
 			user32.NewProc("InvalidateRect").Call(n.hwnd, 0, 0)
 		}
@@ -765,7 +763,7 @@ func (n *nativeGlassPanel) drawFrostedModalBlur(x, y, w, h int, radius float32) 
 	if st := nativeG("GdipGetImageGraphicsContext", smallBmp, uintptr(unsafe.Pointer(&sg))); st != 0 || sg == 0 {
 		return
 	}
-	nativeG("GdipSetInterpolationMode", sg, 7)
+	nativeG("GdipSetInterpolationMode", sg, 3)
 	nativeG("GdipDrawImageRectRectI", sg, n.image, 0, 0, uintptr(bw), uintptr(bh), uintptr(sx), uintptr(sy), uintptr(sw), uintptr(sh), 2, 0, 0, 0)
 	nativeG("GdipDeleteGraphics", sg)
 
@@ -785,7 +783,7 @@ func (n *nativeGlassPanel) drawFrostedModalBlur(x, y, w, h int, radius float32) 
 	nativeG("GdipClosePathFigure", path)
 	nativeG("GdipSetClipPath", n.graphics, path, 1)
 	nativeG("GdipDeletePath", path)
-	nativeG("GdipSetInterpolationMode", n.graphics, 7)
+	nativeG("GdipSetInterpolationMode", n.graphics, 3)
 	nativeG("GdipDrawImageRectI", n.graphics, smallBmp, uintptr(x), uintptr(y), uintptr(w), uintptr(h))
 	nativeG("GdipRestoreGraphics", n.graphics, uintptr(saved))
 }
@@ -931,8 +929,8 @@ func (n *nativeGlassPanel) drawSettingsPage(ink, muted, card, edge uint32) {
 	n.drawText(n.langLabel(), lb[0]+34, lb[1]+8, lb[2]-58, 18, 10, true, ink, false, true)
 	n.drawText("⌄", lb[0]+lb[2]-22, lb[1]+4, 16, 22, 12, false, muted, true)
 	n.endPress(saved)
-	if n.langDropdownOpen {
-		n.drawLangDropdown(ink, muted, edge)
+	if n.langDropdownOpen || n.langDropdownMotion.value > 0.01 {
+		n.drawLangDropdown(ink, muted, card, edge)
 	}
 }
 
@@ -940,7 +938,7 @@ func (n *nativeGlassPanel) drawAboutPage(ink, muted, card, edge uint32) {
 	t := n.tokens()
 	ensureGithubProfileLoaded(n.hwnd)
 	prof, avatarBmp := githubProfileSnapshot()
-	n.drawFluentHero("About", "Scroll ke bawah untuk melihat fitur lengkap & riwayat update", ink, muted, false)
+	n.drawFluentHero(n.tr("About"), n.tr("about_sub"), ink, muted, false)
 
 	scrollY := int(n.aboutScroll.value + 0.5)
 	var clipSaved uint32
@@ -992,10 +990,10 @@ func (n *nativeGlassPanel) drawAboutPage(ink, muted, card, edge uint32) {
 	n.text("Senja Bar  ·  v"+buildVersion, 96, y+20, 320, 22, 14, true, ink)
 	n.line(44, y+60, 694, y+60, t.line, 1)
 	features := []string{
-		"•  Taskbar: Gaya Kaca, Akrilik, Bening, Solid & sudut membulat Windows secara real-time.",
-		"•  RAM & CPU: Pemantauan memori/CPU, trim aman aplikasi latar, Balanced RAM & EcoQoS.",
-		"•  Mikrofon & Headset: Peredam bising Lite (RNNoise) / AI serta perutean VB-CABLE.",
-		"•  Personalisasi: Foto background custom 95% jernih, galeri Anime 4K, dan tab Favorit.",
+		n.tr("about_feat_1"),
+		n.tr("about_feat_2"),
+		n.tr("about_feat_3"),
+		n.tr("about_feat_4"),
 	}
 	for idx, line := range features {
 		n.drawText(line, 44, y+72+idx*24, 646, 20, 11, false, t.ink2, false, true)
@@ -1004,15 +1002,15 @@ func (n *nativeGlassPanel) drawAboutPage(ink, muted, card, edge uint32) {
 	// Card 3: Riwayat Pembaruan (Changelog tersinkron dengan FyarrAja/Senja-Bar)
 	y += 198
 	n.drawFluentCard(24, y, 690, 306, 12, card, edge)
-	n.text("Riwayat Pembaruan (Changelog)", 44, y+16, 360, 22, 13, true, ink)
+	n.text(n.tr("Riwayat Pembaruan (Changelog)"), 44, y+16, 360, 22, 13, true, ink)
 	updates := []struct{ ver, desc string }{
-		{"v1.3.14", "UI Liquid Glass baru, ikon Icons8, smooth scroll 60 FPS, galeri Anime 4K + Favorit, profil About real-time, multi-bahasa, & modal blur."},
-		{"v1.3.4", "Audio VB-CABLE & Dengar suara sendiri menunggu prebuffer ~50 ms dengan prioritas Windows MMCSS Audio agar bebas stutter saat game."},
-		{"v1.3.3", "Perbaikan rute Discord/FiveM via WASAPI shared mode & gate RNNoise 20 ms agar ketukan keyboard tidak memicu mic."},
-		{"v1.3.2", "Pengiriman audio olahan RNNoise ke VB-CABLE (CABLE Input / Senja Microphone) untuk Discord & FiveM."},
-		{"v1.3.1", "Pengurangan noise sisa RNNoise, skip scan idle saat aturan nonaktif, & proses updater Rust terpisah."},
-		{"v1.3.0", "Manajemen RAM & CPU otomatis (Balanced RAM & EcoQoS), pemantauan sistem, dan kontrol mikrofon lokal."},
-		{"v1.2.0", "Panel native glass, pembaruan otomatis/manual dengan verifikasi SHA-256, dan tata letak Settings baru."},
+		{"v1.3.14", n.tr("cl_1314")},
+		{"v1.3.4", n.tr("cl_134")},
+		{"v1.3.3", n.tr("cl_133")},
+		{"v1.3.2", n.tr("cl_132")},
+		{"v1.3.1", n.tr("cl_131")},
+		{"v1.3.0", n.tr("cl_130")},
+		{"v1.2.0", n.tr("cl_120")},
 	}
 	for idx, u := range updates {
 		uy := y + 46 + idx*36
@@ -1023,14 +1021,14 @@ func (n *nativeGlassPanel) drawAboutPage(ink, muted, card, edge uint32) {
 
 func (n *nativeGlassPanel) drawUpdatePage(ink, muted, card, edge uint32) {
 	t := n.tokens()
-	n.drawFluentHero("Update", "", ink, muted, false)
+	n.drawFluentHero(n.tr("Update"), "", ink, muted, false)
 
 	nativeControlBoxes[9] = [4]int{24 + 690 - 72, 82 + 16, 56, 36}
 	nativeControlBoxes[7] = [4]int{24, 162, 690, 56}
 
 	n.drawFluentCard(24, 82, 690, 68, 12, card, edge)
-	n.text("Update otomatis", 44, 96, 600, 22, 13, true, ink)
-	n.text("Pasang pembaruan secara otomatis", 44, 120, 600, 18, 10, false, muted)
+	n.text(n.tr("Update otomatis"), 44, 96, 600, 22, 13, true, ink)
+	n.text(n.tr("Pasang pembaruan secara otomatis"), 44, 120, 600, 18, 10, false, muted)
 	saved := n.beginPress(9)
 	n.drawFluentSwitch(24+690-60, 82+24, n.switches[2])
 	n.endPress(saved)
@@ -1040,8 +1038,8 @@ func (n *nativeGlassPanel) drawUpdatePage(ink, muted, card, edge uint32) {
 		return
 	}
 	if n.showReadyPrompt() {
-		nativeControlBoxes[6] = [4]int{24, 240, 336, 44}
-		nativeControlBoxes[7] = [4]int{378, 240, 336, 44}
+		nativeControlBoxes[6] = [4]int{48, 344, 310, 42}
+		nativeControlBoxes[7] = [4]int{380, 344, 310, 42}
 		n.drawReady(ink, muted, card)
 		return
 	}
@@ -1062,46 +1060,10 @@ func (n *nativeGlassPanel) drawUpdatePage(ink, muted, card, edge uint32) {
 		updateInk = muted
 	}
 	n.drawFluentCard(ub[0], ub[1], ub[2], ub[3], 12, btnFill, btnEdge)
-	n.text(updateLabel, ub[0]+20, ub[1]+17, 360, 22, 13, true, updateInk)
-	n.drawText(updateDetail, ub[0]+ub[2]-220, ub[1]+17, 200, 22, 11, false, muted, false, true)
+	n.text(n.tr(updateLabel), ub[0]+20, ub[1]+17, 360, 22, 13, true, updateInk)
+	n.drawText(n.tr(updateDetail), ub[0]+ub[2]-220, ub[1]+17, 200, 22, 11, false, muted, false, true)
 	n.endPress(saved)
-
-	if n.updatePhase == 0 {
-		nativeControlBoxes[113] = [4]int{24, 232, 168, 36}
-		nativeControlCommands[113] = cmdSimUpdate
-		sb := nativeControlBoxes[113]
-		saved = n.beginPress(113)
-		n.drawFluentCard(sb[0], sb[1], sb[2], sb[3], 8, t.well, edge)
-		n.drawText("Simulasi Update", sb[0], sb[1], sb[2], sb[3], 11, true, ink, true)
-		n.endPress(saved)
-	}
-}
-
-func (n *nativeGlassPanel) startUpdateSimulation() {
-	if n.simUpdateActive || n.updatePhase == 2 {
-		return
-	}
-	n.simUpdateActive = true
-	n.updateAvailable = true
-	n.updatePhase = 2
-	n.downloadStarted = time.Now()
-	n.downloadMotion.value = 0
-	n.downloadMotion.to = 0
-	hwnd := n.hwnd
-	go func() {
-		const total = uint64(12 * 1024 * 1024)
-		for step := 1; step <= 10; step++ {
-			time.Sleep(160 * time.Millisecond)
-			if hwnd == 0 || !n.simUpdateActive {
-				return
-			}
-			prog := (total * uint64(step)) / 10
-			postMessageW.Call(hwnd, wmUpdateProgress, uintptr(prog), uintptr(step*160))
-		}
-		if hwnd != 0 && n.simUpdateActive {
-			postMessageW.Call(hwnd, wmUpdatePhase, uintptr(updatestate.Ready)|uintptr(updatestate.PendingFlag), 0)
-		}
-	}()
+	nativeControlBoxes[113] = [4]int{}
 }
 
 func (n *nativeGlassPanel) drawTitleBar() {
@@ -1134,13 +1096,18 @@ func (n *nativeGlassPanel) paint() {
 	var ps previewPaint
 	user32.NewProc("BeginPaint").Call(n.hwnd, uintptr(unsafe.Pointer(&ps)))
 	user32.NewProc("EndPaint").Call(n.hwnd, uintptr(unsafe.Pointer(&ps)))
-	nativeG("GdipFlush", n.graphics, 1)
+	nativeG("GdipFlush", n.graphics, 0)
+	n.hasRendered = true
 	if n.alpha >= 255 && !n.checked {
 		n.checked = true
 		px := unsafe.Slice((*byte)(unsafe.Pointer(n.pixels)), int(n.w*n.h*4))
 		at := (int(menuPx(90))*int(n.w) + int(menuPx(180))) * 4
 		logEvent("INFO", "native.alpha", fmt.Sprintf("corner=%d panel=%d", px[3], px[at+3]))
 	}
+	n.presentLayered()
+}
+
+func (n *nativeGlassPanel) presentLayered() {
 	destination := point{n.bounds.left, n.bounds.top + menuPx(int32(n.slide+.5))}
 	cssPopupBounds = rect{destination.x, destination.y, destination.x + n.w, destination.y + n.h}
 	size := point{n.w, n.h}
@@ -1396,9 +1363,9 @@ func nativeGlassProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 		case <-n.queued:
 		default:
 		}
-		duration := 320 * time.Millisecond
+		duration := 220 * time.Millisecond
 		if n.closing {
-			duration = 160 * time.Millisecond
+			duration = 140 * time.Millisecond
 		}
 		t := min(1., float64(time.Since(n.started))/float64(duration))
 		if n.reduceMotion() {
@@ -1408,9 +1375,15 @@ func nativeGlassProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 		lerp := func(a, b float64) float64 { return a + (b-a)*e }
 		n.alpha = lerp(n.alphaFrom, n.alphaTo)
 		n.slide = lerp(n.slideFrom, n.slideTo)
+		oldPX, oldPY := n.plateX, n.plateY
 		n.plateX, n.plateY = lerp(n.plateFromX, n.plateToX), lerp(n.plateFromY, n.plateToY)
+		contentAnimating := n.plateX != oldPX || n.plateY != oldPY
 		for i := range n.switches {
-			n.switches[i] = lerp(n.switchFrom[i], n.switchTo[i])
+			nextSW := lerp(n.switchFrom[i], n.switchTo[i])
+			if nextSW != n.switches[i] {
+				contentAnimating = true
+			}
+			n.switches[i] = nextSW
 		}
 		progressAnimating := n.downloadMotion.advance(time.Now())
 		motionAnimating := n.advanceMotion(time.Now())
@@ -1422,8 +1395,12 @@ func nativeGlassProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 				pressAnimating = true
 			}
 		}
-		user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
-		user32.NewProc("UpdateWindow").Call(hwnd)
+		if n.hasRendered && (n.closing || (!contentAnimating && !progressAnimating && !motionAnimating && !noticeAnimating && !pressAnimating)) {
+			n.presentLayered()
+		} else {
+			user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
+			user32.NewProc("UpdateWindow").Call(hwnd)
+		}
 		if t >= 1 && (n.closing || (!pressAnimating && !progressAnimating && !noticeAnimating && !motionAnimating)) {
 			n.endAnimation()
 			if n.closing {
@@ -1444,12 +1421,14 @@ func nativeGlassProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 		}
 		if n.resources.optionOpen != 0 && n.pressed < 0 {
 			n.resources.optionOpen = 0
+			n.move(&n.scopeDropdownMotion, 0)
 			n.focus = -1
 			user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
 			return 0
 		}
 		if n.langDropdownOpen && n.pressed < 0 {
 			n.langDropdownOpen = false
+			n.move(&n.langDropdownMotion, 0)
 			user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
 			return 0
 		}
@@ -1641,18 +1620,17 @@ func nativeGlassProc(hwnd uintptr, message uint32, w, l uintptr) uintptr {
 		if w == 0x5253 && n.resourcePage {
 			n.acceptResourceScan()
 			n.pollSystem()
-			if !n.system.busy && time.Since(n.system.lastRead) > 5*time.Second {
+			if !n.system.busy && time.Since(n.system.lastRead) > 1100*time.Millisecond {
 				n.readSystem()
 			}
-			if n.preview {
-				return 0
-			}
-			status := resources.ReadStatus()
-			if status.Updated.After(n.resources.updated) {
-				n.resources.updated = status.Updated
-				n.resources.message = status.Message
-				n.resources.lastTrim = status.LastTrim
-				user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
+			if !n.preview {
+				status := resources.ReadStatus()
+				if status.Updated.After(n.resources.updated) {
+					n.resources.updated = status.Updated
+					n.resources.message = status.Message
+					n.resources.lastTrim = status.LastTrim
+					user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
+				}
 			}
 			return 0
 		}

@@ -13,6 +13,7 @@ type Processor struct {
 	HeadsetMode                            bool
 	Neural                                 bool
 	Filtered                               bool
+	VoiceEffect                            string
 	SpeechProbability                      float64
 	levelGain, levelTarget                 float64
 	noise                                  noiseReducer
@@ -36,6 +37,9 @@ type Processor struct {
 	airX1, airX2, airY1, airY2             float64
 	mudX1, mudX2, mudY1, mudY2             float64
 	clrX1, clrX2, clrY1, clrY2             float64
+	pitchBuf                               [2048]float64
+	pitchWrite                             int
+	pitchPhase                             float64
 }
 
 func peakingEQ(centre, quality, gainDB float64) [5]float64 {
@@ -257,8 +261,8 @@ func (p *Processor) Process(samples []int16) float64 {
 			if p.hold > 0 {
 				voiced = (p.SpeechProbability >= .04 && frameRMS >= .0012) || (p.SpeechProbability >= .02 && frameRMS >= .0026)
 			} else if tonal {
-				// Soft-spoken vocal onsets open reliably; isolated clicks still require multi-frame energy.
-				voiced = (p.SpeechProbability >= .12 && frameRMS >= .0018) || (p.SpeechProbability >= .06 && frameRMS >= .0045)
+				// Soft-spoken vocal onsets, hums ("hmmm"), and laughs open reliably without feeling heavy.
+				voiced = (p.SpeechProbability >= .06 && frameRMS >= .0024) || (p.SpeechProbability >= .03 && frameRMS >= .0045)
 			} else {
 				voiced = p.SpeechProbability >= .22 && frameRMS >= .0030
 			}
@@ -267,7 +271,7 @@ func (p *Processor) Process(samples []int16) float64 {
 		}
 		if voiced {
 			p.vadSamples = min(1920, p.vadSamples+len(samples))
-		} else if p.Filtered && (p.SpeechProbability >= .05 || (tonal && frameRMS >= .002)) {
+		} else if p.Filtered && (p.SpeechProbability >= .05 || (tonal && frameRMS >= .002) || p.hold > 0) {
 			p.vadSamples = max(0, p.vadSamples-len(samples)/2)
 		} else {
 			p.vadSamples = 0
@@ -314,7 +318,7 @@ func (p *Processor) Process(samples []int16) float64 {
 		}
 		target := .015
 		if p.Filtered {
-			// Keep idle floor virtually silent (-60 dB) so Discord/FiveM voice
+			// Keep idle floor virtually silent (-60 dB) so voice/gaming
 			// activation does not trigger during room silence.
 			target = .001
 		}
@@ -327,7 +331,7 @@ func (p *Processor) Process(samples []int16) float64 {
 			coefficient = .00012
 		}
 		if target > p.gain {
-			coefficient = .018
+			coefficient = .024
 		}
 		p.gain += coefficient * (target - p.gain)
 		p.bass += .0335 * (p.hp - p.bass)
@@ -346,6 +350,16 @@ func (p *Processor) Process(samples []int16) float64 {
 			x = p.cutMud(x)
 			x = p.addAir(x)
 			x -= .22 * (p.lowMid - p.bass)
+		}
+		switch p.VoiceEffect {
+		case "cewe":
+			x -= .18 * p.bass
+			x = p.addAir(x)
+			x = p.shiftPitch(x, 1.38)
+		case "banana":
+			x -= .32 * p.bass
+			x += .18 * (p.lowMid - p.bass)
+			x = p.shiftPitch(x, 1.62)
 		}
 		p.levelGain += .00015 * (p.levelTarget - p.levelGain)
 		x *= p.gain * 1.04 * p.levelGain
@@ -401,6 +415,39 @@ func (p *Processor) Process(samples []int16) float64 {
 		samples[i] = int16(math.Round(x * 32767))
 	}
 	return peak
+}
+
+func (p *Processor) shiftPitch(x, ratio float64) float64 {
+	const win = len(p.pitchBuf)
+	p.pitchBuf[p.pitchWrite] = x
+	readTap := func(phase float64) float64 {
+		delay := phase * float64(win-4)
+		pos := float64(p.pitchWrite) - delay
+		for pos < 0 {
+			pos += float64(win)
+		}
+		idx := int(pos) % win
+		next := (idx + 1) % win
+		frac := pos - math.Floor(pos)
+		return p.pitchBuf[idx]*(1-frac) + p.pitchBuf[next]*frac
+	}
+	p1 := p.pitchPhase
+	p2 := p1 + 0.5
+	if p2 >= 1 {
+		p2 -= 1
+	}
+	w1 := 0.5 * (1 - math.Cos(2*math.Pi*p1))
+	w2 := 1 - w1
+	out := readTap(p1)*w1 + readTap(p2)*w2
+	p.pitchWrite = (p.pitchWrite + 1) % win
+	p.pitchPhase += (1.0 - ratio) / float64(win)
+	for p.pitchPhase < 0 {
+		p.pitchPhase += 1
+	}
+	for p.pitchPhase >= 1 {
+		p.pitchPhase -= 1
+	}
+	return out
 }
 
 func softLimit(x float64) float64 {

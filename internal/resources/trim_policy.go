@@ -54,6 +54,22 @@ func (c Config) AutoTrimThresholdMiB() int {
 	return DefaultAutoTrimMiB
 }
 
+// adaptiveTrimConfig scales threshold & batch size by live system RAM pressure:
+// low (<55%): light touch (600 MiB, batch 4); normal (55-74%): 400 MiB, batch 6;
+// high (75-84%): proactive (200 MiB, batch 8); critical (>=85%): 150 MiB, batch 10.
+func adaptiveTrimConfig(memPercent int) (thresholdMiB, batch int) {
+	switch {
+	case memPercent >= 85:
+		return 150, 10
+	case memPercent >= 75:
+		return 200, 8
+	case memPercent > 0 && memPercent < 55:
+		return 600, 4
+	default:
+		return DefaultAutoTrimMiB, maxAutoTrimBatch
+	}
+}
+
 func canTrim(p Candidate, c Config, audioOK, fullscreen bool) bool {
 	return selected(c, p.Path) && audioOK && !fullscreen && p.Protected == "" && p.Minimized && !sensitive(p.Path)
 }
@@ -61,11 +77,22 @@ func canTrim(p Candidate, c Config, audioOK, fullscreen bool) bool {
 // Compare against the reading before the last attempt. Refaulting the same
 // pages must not trigger another automatic trim at every sample.
 func trimRequested(p Candidate, c Config, manual bool, appRAM, lastAttempt uint64) bool {
+	return trimRequestedSmart(p, c, manual, appRAM, lastAttempt, DefaultAutoTrimMiB, 0)
+}
+
+func trimRequestedSmart(p Candidate, c Config, manual bool, appRAM, lastAttempt uint64, thresholdMiB, strikes int) bool {
 	if manual {
 		return true
 	}
-	return c.Automatic && appRAM >= uint64(c.AutoTrimThresholdMiB())*MiB && p.WorkingSet >= minTrimProcessRAM &&
-		(lastAttempt == 0 || p.WorkingSet > lastAttempt && p.WorkingSet-lastAttempt >= max(minAutoTrimGrowth, lastAttempt/4))
+	if !c.Automatic || appRAM < uint64(thresholdMiB)*MiB || p.WorkingSet < minTrimProcessRAM {
+		return false
+	}
+	if lastAttempt == 0 {
+		return true
+	}
+	shift := min(max(strikes, 0), 3)
+	minGrowth := uint64(minAutoTrimGrowth) << shift
+	return p.WorkingSet > lastAttempt && p.WorkingSet-lastAttempt >= max(minGrowth, lastAttempt/4)
 }
 
 func trimmableWorkingSets(all []Candidate, c Config, audioOK, fullscreen bool) map[string]uint64 {
@@ -79,29 +106,40 @@ func trimmableWorkingSets(all []Candidate, c Config, audioOK, fullscreen bool) m
 }
 
 func balancedTargets(all []Candidate, c Config, audioOK, fullscreen bool, lastAttempt func(Candidate) uint64) []uint32 {
+	return balancedTargetsSmart(all, c, audioOK, fullscreen, 60, func(p Candidate) (uint64, int) {
+		return lastAttempt(p), 0
+	})
+}
+
+func balancedTargetsSmart(all []Candidate, c Config, audioOK, fullscreen bool, memPercent int, obs func(Candidate) (uint64, int)) []uint32 {
 	if !c.Automatic || !audioOK || fullscreen {
 		return nil
 	}
+	thresholdMiB, batch := adaptiveTrimConfig(memPercent)
 	totals := trimmableWorkingSets(all, c, audioOK, fullscreen)
 	type scored struct {
-		p      Candidate
-		appRAM uint64
+		p       Candidate
+		appRAM  uint64
+		strikes int
 	}
 	var candidates []scored
 	for _, p := range all {
 		appRAM := totals[strings.ToLower(p.Path)]
-		if !canTrim(p, c, audioOK, fullscreen) || !trimRequested(p, c, false, appRAM, lastAttempt(p)) {
+		last, strikes := obs(p)
+		if !canTrim(p, c, audioOK, fullscreen) || !trimRequestedSmart(p, c, false, appRAM, last, thresholdMiB, strikes) {
 			continue
 		}
-		candidates = append(candidates, scored{p: p, appRAM: appRAM})
+		candidates = append(candidates, scored{p: p, appRAM: appRAM, strikes: strikes})
 	}
 	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].appRAM != candidates[j].appRAM {
-			return candidates[i].appRAM > candidates[j].appRAM
+		si := candidates[i].appRAM >> min(max(candidates[i].strikes, 0), 3)
+		sj := candidates[j].appRAM >> min(max(candidates[j].strikes, 0), 3)
+		if si != sj {
+			return si > sj
 		}
 		return betterTrimProcess(candidates[i].p, candidates[j].p)
 	})
-	limit := min(len(candidates), maxAutoTrimBatch)
+	limit := min(len(candidates), batch)
 	out := make([]uint32, limit)
 	for i := 0; i < limit; i++ {
 		out[i] = candidates[i].p.PID

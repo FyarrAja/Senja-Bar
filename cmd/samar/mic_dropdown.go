@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"samar/internal/mic"
-	"time"
 )
 
 var micGains = []int{50, 75, 100, 125, 150}
@@ -43,7 +42,7 @@ func (n *nativeGlassPanel) micOptions(kind int) []string {
 		}
 		return out
 	case 2:
-		return []string{"Natural", "Headset jernih", "Bass"}
+		return []string{"Natural", "Headset jernih", "Bass", "Cewe Kecil", "Banana"}
 	case 3:
 		return []string{"50%", "75%", "100% · standar", "125%", "150%"}
 	case 4:
@@ -67,7 +66,7 @@ func (n *nativeGlassPanel) micOptions(kind int) []string {
 		}
 		return out
 	case 9:
-		return []string{"IEM Jernih · anti-borax", "Fokus Suara · Discord", "Halus & Hangat", "Natural"}
+		return []string{"IEM Jernih · anti-borax", "Fokus Suara · Jelas", "Halus & Hangat", "Natural"}
 	case 10:
 		return []string{"50% · ringan", "75% · seimbang", "90% · kuat", "100% · maksimal"}
 	case 11:
@@ -84,6 +83,12 @@ func (n *nativeGlassPanel) micSelected(kind int) int {
 			}
 		}
 	case 2:
+		if n.mic.config.VoiceEffect == "cewe" {
+			return 3
+		}
+		if n.mic.config.VoiceEffect == "banana" {
+			return 4
+		}
 		if n.mic.config.Deep {
 			return 2
 		}
@@ -149,20 +154,55 @@ func (n *nativeGlassPanel) openMicDropdown(kind int) {
 	if selected >= 6 && kind != 5 {
 		m.offset = selected / 6 * 6
 	}
-	m.reveal.set(1, time.Now(), true)
+	n.move(&m.reveal, 1)
 	n.focus = 56 + max(0, selected-m.offset)
 	n.layoutMicDropdown()
 }
 func (n *nativeGlassPanel) closeMicDropdown() {
 	m := &n.mic
-	m.closingDropdown, m.dropdown = 0, 0
-	m.reveal.set(0, time.Now(), true)
+	if m.dropdown == 0 {
+		return
+	}
+	m.closingDropdown = m.dropdown
+	m.dropdown = 0
+	n.move(&m.reveal, 0)
 	n.focus = -1
 	user32.NewProc("InvalidateRect").Call(n.hwnd, 0, 0)
 }
+func (n *nativeGlassPanel) micDropdownGridCols(kind int) int {
+	switch kind {
+	case 5:
+		return 2
+	case 2, 3, 4, 7, 9, 10, 11:
+		return 3
+	default:
+		return 1
+	}
+}
+
 func (n *nativeGlassPanel) micDropdownBox(kind int) (int, int, int, int) {
-	limit := min(4, micDropdownLimit(kind))
+	cols := n.micDropdownGridCols(kind)
 	opts := n.micOptions(kind)
+	if cols > 1 {
+		count := min(6, len(opts))
+		rows := (count + cols - 1) / cols
+		w := 366
+		if cols == 3 {
+			w = 330
+		}
+		h := rows*36 + 14
+		x, y := 24, 344
+		switch kind {
+		case 5, 3, 4, 2, 7:
+			x = 126
+			y = 444 - h
+		case 9, 10, 11:
+			x = 384
+			y = 444 - h
+		}
+		return x, y, w, h
+	}
+	limit := min(4, micDropdownLimit(kind))
 	if n.mic.offset > max(0, len(opts)-limit) {
 		n.mic.offset = max(0, len(opts)-limit)
 	}
@@ -171,43 +211,21 @@ func (n *nativeGlassPanel) micDropdownBox(kind int) (int, int, int, int) {
 	if len(opts) > limit {
 		height += 32
 	}
-	// Anchor each dropdown strictly below its trigger pill (or above if near bottom) so it never covers the trigger.
-	x, w, pillY, pillH := 204, 240, 260, 30
-	switch kind {
-	case 1:
-		x, w, pillY, pillH = 42, 340, 128, 36
-	case 8:
+	x, w, pillY, pillH := 42, 340, 128, 36
+	if kind == 8 {
 		x, w, pillY, pillH = 42, 360, 200, 34
-	case 5: // Preset suara
-		x, w, pillY, pillH = 204, 260, 252, 28
-	case 3: // Level input
-		x, w, pillY, pillH = 204, 210, 288, 28
-	case 4: // Gate ucapan
-		x, w, pillY, pillH = 204, 210, 324, 28
-	case 2: // Karakter suara (mic)
-		x, w, pillY, pillH = 204, 210, 360, 28
-	case 7: // Volume dengar
-		x, w, pillY, pillH = 204, 210, 396, 28
-	case 9: // Karakter suara (headset)
-		x, w, pillY, pillH = 486, 210, 294, 28
-	case 10: // Kekuatan filter
-		x, w, pillY, pillH = 486, 210, 328, 28
-	case 11: // Volume output
-		x, w, pillY, pillH = 486, 210, 362, 28
 	}
 	y := pillY + pillH + 6
 	if y+height > 448 {
-		above := pillY - height - 6
-		if above >= 12 {
-			y = above
-		} else {
-			y = max(12, 448-height)
-		}
+		y = max(12, pillY-height-6)
 	}
 	return x, y, w, height
 }
 func (n *nativeGlassPanel) micDropdownGeometry(kind int) (int, int, int) {
 	_, y, _, height := n.micDropdownBox(kind)
+	if n.micDropdownGridCols(kind) > 1 {
+		return y, height, min(6, len(n.micOptions(kind)))
+	}
 	limit := min(4, micDropdownLimit(kind))
 	count := min(limit, len(n.micOptions(kind))-n.mic.offset)
 	return y, height, count
@@ -217,6 +235,21 @@ func (n *nativeGlassPanel) layoutMicDropdown() {
 		return
 	}
 	x, y, w, _ := n.micDropdownBox(n.mic.dropdown)
+	cols := n.micDropdownGridCols(n.mic.dropdown)
+	if cols > 1 {
+		count := min(6, len(n.micOptions(n.mic.dropdown)))
+		gap := 6
+		cellW := (w - 14 - (cols-1)*gap) / cols
+		for i := 0; i < 6; i++ {
+			nativeControlBoxes[56+i] = [4]int{}
+			if i < count {
+				c, r := i%cols, i/cols
+				nativeControlBoxes[56+i] = [4]int{x + 7 + c*(cellW+gap), y + 7 + r*36, cellW, 30}
+			}
+		}
+		nativeControlBoxes[62], nativeControlBoxes[63] = [4]int{}, [4]int{}
+		return
+	}
 	_, _, count := n.micDropdownGeometry(n.mic.dropdown)
 	step := micDropdownStep(n.mic.dropdown)
 	for i := 0; i < 6; i++ {
@@ -263,11 +296,23 @@ func (n *nativeGlassPanel) selectMicOption(row int) {
 			case 0:
 				m.config.Deep = false
 				m.config.HeadsetAuto = false
+				m.config.VoiceEffect = ""
 			case 1:
 				m.config.Deep = false
 				m.config.HeadsetAuto = true
+				m.config.VoiceEffect = ""
 			case 2:
 				m.config.Deep = true
+				m.config.HeadsetAuto = false
+				m.config.VoiceEffect = ""
+			case 3:
+				m.config.Deep = false
+				m.config.HeadsetAuto = false
+				m.config.VoiceEffect = "cewe"
+			case 4:
+				m.config.Deep = false
+				m.config.HeadsetAuto = false
+				m.config.VoiceEffect = "banana"
 			}
 		case 3:
 			m.config.InputGain = micGains[index]
@@ -309,40 +354,56 @@ func (n *nativeGlassPanel) drawMicDropdown(ink, muted uint32) {
 	if kind == 0 {
 		kind = m.closingDropdown
 	}
-	if kind == 0 || m.reveal.value < .01 {
+	v := m.reveal.value
+	if kind == 0 || v <= .01 {
+		m.closingDropdown = 0
 		return
 	}
 	x, y, w, height := n.micDropdownBox(kind)
+	dy := int((1 - v) * 8)
+	y -= dy
 	_, _, count := n.micDropdownGeometry(kind)
 	var saved uint32
-	// Render crisp dropdown directly without squishy/bounce scale or clip distortion.
+	// Lightweight slide+fade animation with zero extra bitmap allocation.
 	saved = n.beginPress(-1)
-	background, edge, selection := uint32(0xf4222224), t.lineStrong, t.accentSoft
-	n.round(x-2, y-2, w+4, height+4, 10, 0x44000000, false)
-	n.drawFluentCard(x, y, w, height, 10, background, edge)
+	background, edge, selection := scaleAlpha(0xe6202026, v), scaleAlpha(t.lineStrong, v), scaleAlpha(t.accentSoft, v)
+	n.drawFluentCard(x, y, w, height, 12, background, edge)
 	options := n.micOptions(kind)
 	selected := n.micSelected(kind)
+	cols := n.micDropdownGridCols(kind)
+	if cols > 1 {
+		for i := 0; i < count; i++ {
+			b := nativeControlBoxes[56+i]
+			pillBg, pillEdge := t.well, t.line
+			if i == selected || (n.keyboardFocus && n.focus == 56+i) {
+				pillBg, pillEdge = t.accentSoft, t.lineStrong
+			}
+			n.drawFluentCard(b[0], b[1]-dy, b[2], b[3], 8, scaleAlpha(pillBg, v), scaleAlpha(pillEdge, v))
+			n.drawText(options[i], b[0]+8, b[1]-dy, b[2]-16, b[3], 10, i == selected, scaleAlpha(ink, v), true)
+		}
+		n.endPress(saved)
+		return
+	}
 	for i := 0; i < count; i++ {
 		index := m.offset + i
 		step := micDropdownStep(kind)
 		top := y + 6 + i*step
+		pillBg, pillEdge := t.well, t.line
 		if index == selected || n.keyboardFocus && n.focus == 56+i {
-			n.round(x+5, top+1, w-10, step-2, 6, selection, false)
+			pillBg, pillEdge = selection, edge
 		}
-		if index == selected {
-			n.roundFloat(float32(x+7), float32(top+8), 3, float32(step-16), 1.5, t.accent, false, 0)
-		}
+		n.drawFluentCard(x+6, top+2, w-12, step-4, 8, scaleAlpha(pillBg, v), scaleAlpha(pillEdge, v))
 		textX, textW := x+16, w-44
 		if kind == 1 || kind == 8 {
-			n.drawDeviceIcon(mic.DeviceKind(options[index], kind == 1), x+14, top+8, muted)
-			textX, textW = x+40, w-68
+			n.drawDeviceIcon(mic.DeviceKind(options[index], kind == 1), x+16, top+8, scaleAlpha(muted, v))
+			textX, textW = x+42, w-70
 		}
 		if kind == 5 {
-			n.drawPresetIcon(index, x+14, top+11, muted)
-			n.text(options[index], x+42, top+3, w-64, 21, 12, true, ink)
-			n.text(mic.Presets[index].Detail, x+42, top+23, w-64, 17, 10, false, muted)
+			n.drawPresetIcon(index, x+16, top+11, scaleAlpha(muted, v))
+			n.text(options[index], x+44, top+3, w-66, 21, 12, true, scaleAlpha(ink, v))
+			n.text(mic.Presets[index].Detail, x+44, top+23, w-66, 17, 10, false, scaleAlpha(muted, v))
 		} else {
-			n.drawText(options[index], textX, top+8, textW, 22, 11, index == selected, ink, false, true)
+			n.drawText(options[index], textX, top+8, textW, 22, 11, index == selected, scaleAlpha(ink, v), false, true)
 		}
 		if index == selected {
 			cy := top + step/2

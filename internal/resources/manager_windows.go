@@ -43,8 +43,9 @@ func (s Status) save() {
 }
 
 type observation struct {
-	created, trimAttempt, lastAfter uint64
-	background, lastTrimAt          time.Time
+	created, trimAttempt, lastBefore, lastAfter, lastSeenWS uint64
+	background, lastTrimAt                                  time.Time
+	refaultStrikes                                          int
 }
 type applied struct {
 	handle   windows.Handle
@@ -160,6 +161,8 @@ func (m *Manager) run() {
 	cfg := Config{}
 	history := map[uint32]observation{}
 	states := map[uint32]applied{}
+	var prevCPU systemCPUTimes
+	var hasPrevCPU bool
 	lastTrim := ReadStatus().LastTrim
 	save := func(s Status) {
 		if s.Trimmed > 0 {
@@ -198,6 +201,27 @@ func (m *Manager) run() {
 	}()
 	var timer *time.Ticker
 	var ticks <-chan time.Time
+	var tickInterval time.Duration
+	setTickInterval := func(d time.Duration) {
+		if d == 0 {
+			if timer != nil {
+				timer.Stop()
+				timer = nil
+				ticks = nil
+				tickInterval = 0
+			}
+			return
+		}
+		if timer != nil && tickInterval == d {
+			return
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		timer = time.NewTicker(d)
+		ticks = timer.C
+		tickInterval = d
+	}
 	defer func() {
 		if timer != nil {
 			timer.Stop()
@@ -208,26 +232,43 @@ func (m *Manager) run() {
 		fg, fullscreen := foreground()
 		path := foregroundPath(fg)
 		if reason := trimPauseReason(path, fullscreen, 0); reason != "" {
+			if fullscreen && (cfg.Automatic || cfg.EcoCPU) {
+				setTickInterval(30 * time.Second)
+			}
 			for pid := range states {
 				restore(pid)
 			}
 			save(Status{Message: "Dijeda: " + reason + ".", EcoProcesses: len(states)})
 			return
 		}
+		memPercent := systemMemoryPercent()
+		if cfg.Automatic || cfg.EcoCPU {
+			wantInterval := 15 * time.Second
+			if memPercent < 60 && !cfg.EcoCPU && len(states) == 0 {
+				wantInterval = 30 * time.Second
+			}
+			setTickInterval(wantInterval)
+		}
 		var pauseReason string
 		if manual || cfg.Automatic {
 			load := -1.0
-			if before, ok := readSystemCPUTimes(); ok {
-				sample := time.NewTimer(200 * time.Millisecond)
-				select {
-				case <-m.done:
-					sample.Stop()
-					return
-				case <-sample.C:
+			if after, ok := readSystemCPUTimes(); ok {
+				if hasPrevCPU && !manual {
+					load = systemCPULoad(prevCPU, after)
+				} else {
+					sample := time.NewTimer(200 * time.Millisecond)
+					select {
+					case <-m.done:
+						sample.Stop()
+						return
+					case <-sample.C:
+					}
+					if after2, ok2 := readSystemCPUTimes(); ok2 {
+						load = systemCPULoad(after, after2)
+						after = after2
+					}
 				}
-				if after, ok := readSystemCPUTimes(); ok {
-					load = systemCPULoad(before, after)
-				}
+				prevCPU, hasPrevCPU = after, true
 			}
 			pauseReason = trimPauseReason(path, false, load)
 			if pauseReason != "" && !cfg.EcoCPU && len(states) == 0 {
@@ -259,15 +300,27 @@ func (m *Manager) run() {
 		}
 		trimSet := map[uint32]bool{}
 		if !manual && pauseReason == "" {
-			for _, pid := range balancedTargets(all, cfg, audioOK, paused, func(p Candidate) uint64 {
+			for _, pid := range balancedTargetsSmart(all, cfg, audioOK, paused, memPercent, func(p Candidate) (uint64, int) {
 				old := history[p.PID]
 				if old.created != p.Created {
-					return 0
+					return 0, 0
+				}
+				// Grace period (45s) so quick Alt-Tab apps stay warm unless RAM is critical (>=85%).
+				if memPercent < 85 && !old.background.IsZero() && now.Sub(old.background) < 45*time.Second {
+					return ^uint64(0), 3
+				}
+				// Skip if the app is already releasing memory on its own (>8 MiB drop since last scan).
+				if old.lastSeenWS > 0 && p.WorkingSet+8*MiB < old.lastSeenWS {
+					return ^uint64(0), 3
+				}
+				if old.lastAfter > 0 && !old.lastTrimAt.IsZero() && now.Sub(old.lastTrimAt) < 2*time.Minute && old.lastBefore > 0 && p.WorkingSet >= old.lastBefore*85/100 {
+					old.refaultStrikes = min(3, old.refaultStrikes+1)
+					history[p.PID] = old
 				}
 				if old.lastAfter > 0 && !old.lastTrimAt.IsZero() && now.Sub(old.lastTrimAt) >= cfg.TrimWait() {
-					return old.lastAfter
+					return old.lastAfter, old.refaultStrikes
 				}
-				return old.trimAttempt
+				return old.trimAttempt, old.refaultStrikes
 			}) {
 				trimSet[pid] = true
 			}
@@ -301,6 +354,7 @@ func (m *Manager) run() {
 				old.background = now
 			}
 			cpuOK := cfg.EcoCPU && !old.background.IsZero() && eligible(p, cfg, audioOK, paused, now.Sub(old.background))
+			old.lastSeenWS = p.WorkingSet
 			history[p.PID] = old
 			if cpuOK {
 				allowed[p.PID] = true
@@ -353,7 +407,13 @@ func (m *Manager) run() {
 							if r != 0 {
 								after := memory(h)
 								old.lastTrimAt = now
+								old.lastBefore = before
 								old.lastAfter = after
+								if before > after && before-after < 8*MiB {
+									old.refaultStrikes = min(3, old.refaultStrikes+1)
+								} else if before > after && before-after >= 24*MiB && old.refaultStrikes > 0 {
+									old.refaultStrikes--
+								}
 								status.Trimmed++
 								if after > 0 && before > after {
 									status.WorkingSetDrop += before - after
@@ -428,14 +488,10 @@ func (m *Manager) run() {
 			cfg = req.config
 			enabled := needsPeriodicObservation(cfg)
 			m.active.Store(enabled)
-			if enabled && timer == nil {
-				timer = time.NewTicker(15 * time.Second)
-				ticks = timer.C
-			}
-			if !enabled && timer != nil {
-				timer.Stop()
-				timer = nil
-				ticks = nil
+			if enabled {
+				setTickInterval(15 * time.Second)
+			} else {
+				setTickInterval(0)
 			}
 			if !enabled {
 				for pid := range states {

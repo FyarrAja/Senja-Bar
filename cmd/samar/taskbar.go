@@ -128,8 +128,24 @@ func initTAPService(hwnd syscall.Handle) bool {
 	return true
 }
 
-func applyRounding(hwnd syscall.Handle, enable bool) {
-	if !enable {
+func applyTaskbarBorder(hwnd syscall.Handle, hide bool) {
+	if hwnd == 0 {
+		return
+	}
+	// DWMWA_BORDER_COLOR (34): 0xFFFFFFFE = DWMWA_COLOR_NONE, 0xFFFFFFFF = DWMWA_COLOR_DEFAULT
+	// DWMWA_NCRENDERING_POLICY (2): 1 = DWMNCRP_DISABLED, 0 = DWMNCRP_USEWINDOWSTYLE
+	color := uint32(0xFFFFFFFF)
+	ncPolicy := uint32(0)
+	if hide {
+		color = 0xFFFFFFFE
+		ncPolicy = 1
+	}
+	dwmSetWindowAttribute.Call(uintptr(hwnd), 34, uintptr(unsafe.Pointer(&color)), 4)
+	dwmSetWindowAttribute.Call(uintptr(hwnd), 2, uintptr(unsafe.Pointer(&ncPolicy)), 4)
+}
+
+func applyRounding(hwnd syscall.Handle, enable bool, clipTop bool) {
+	if !enable && !clipTop {
 		setWindowRgn.Call(uintptr(hwnd), 0, 1)
 		return
 	}
@@ -144,17 +160,23 @@ func applyRounding(hwnd syscall.Handle, enable bool) {
 		return
 	}
 
-	marginH := int32(8)
-	marginV := int32(4)
-	radius := int32(14)
-	rgn, _, _ := createRoundRectRgn.Call(
-		uintptr(marginH),
-		uintptr(marginV),
-		uintptr(w-marginH),
-		uintptr(h-marginV),
-		uintptr(radius),
-		uintptr(radius),
-	)
+	var rgn uintptr
+	if enable {
+		marginH := int32(8)
+		marginV := int32(4)
+		radius := int32(14)
+		rgn, _, _ = createRoundRectRgn.Call(
+			uintptr(marginH),
+			uintptr(marginV),
+			uintptr(w-marginH),
+			uintptr(h-marginV),
+			uintptr(radius),
+			uintptr(radius),
+		)
+	} else {
+		// Clip top 2 physical px (1 DIP at 125-150% DPI) to hide Windows 11 XAML top hairline.
+		rgn, _, _ = createRectRgn.Call(0, 2, uintptr(w), uintptr(h))
+	}
 	if rgn != 0 {
 		setWindowRgn.Call(uintptr(hwnd), rgn, 1)
 	}
@@ -200,6 +222,7 @@ func setAccent(hwnd syscall.Handle, style int, rounded bool) (ok bool) {
 	}()
 
 	// Modern Windows 11 XAML path via TAP
+	applyTaskbarBorder(hwnd, style != styleNormal)
 	if initTAPService(hwnd) && tapServicePtr != 0 {
 		// XAML materials need a transparent native host beneath them.
 		// Otherwise Windows' original taskbar surface hides the backdrop.
@@ -226,14 +249,14 @@ func setAccent(hwnd syscall.Handle, style int, rounded bool) (ok bool) {
 			if !tapCall(setAppearanceFn, tapServicePtr, uintptr(hwnd), 1, uintptr(palette.solid)) || !setTAPBorder(hwnd, setBorderFn, 0) {
 				return false
 			}
-			applyRounding(hwnd, rounded)
+			applyRounding(hwnd, rounded, true)
 			return true
 		case styleNormal:
 			// Normal: Restore default Windows 11 taskbar appearance & border
 			if !tapCall(returnDefaultFn, tapServicePtr, uintptr(hwnd)) || !setTAPBorder(hwnd, setBorderFn, 1) {
 				return false
 			}
-			applyRounding(hwnd, false)
+			applyRounding(hwnd, false, false)
 			return true
 
 		case styleGlass:
@@ -247,7 +270,7 @@ func setAccent(hwnd syscall.Handle, style int, rounded bool) (ok bool) {
 			if !tapCall(setBlurFn, tapServicePtr, uintptr(hwnd), color, blurBits) || !setTAPBorder(hwnd, setBorderFn, 0) {
 				return false
 			}
-			applyRounding(hwnd, rounded)
+			applyRounding(hwnd, rounded, true)
 			return true
 
 		case styleAcrylic:
@@ -257,7 +280,7 @@ func setAccent(hwnd syscall.Handle, style int, rounded bool) (ok bool) {
 			if !tapCall(setAppearanceFn, tapServicePtr, uintptr(hwnd), 0, color) || !setTAPBorder(hwnd, setBorderFn, 0) {
 				return false
 			}
-			applyRounding(hwnd, rounded)
+			applyRounding(hwnd, rounded, true)
 			return true
 
 		case styleClear:
@@ -265,14 +288,14 @@ func setAccent(hwnd syscall.Handle, style int, rounded bool) (ok bool) {
 			if !tapCall(setAppearanceFn, tapServicePtr, uintptr(hwnd), 1, 0) || !setTAPBorder(hwnd, setBorderFn, 0) {
 				return false
 			}
-			applyRounding(hwnd, rounded)
+			applyRounding(hwnd, rounded, true)
 			return true
 		}
 	}
 
 	// Windows 10 Win32 fallback
 	ok = setNativeAccentForPalette(hwnd, style, palette)
-	applyRounding(hwnd, rounded && style != styleNormal)
+	applyRounding(hwnd, rounded && style != styleNormal, style != styleNormal)
 	return ok
 }
 
@@ -365,10 +388,16 @@ func restoreTaskbar() {
 		}
 	}
 
+	invalidateTAPSurfaces()
 	windows := taskbarWindows()
+	setWindowPos := user32.NewProc("SetWindowPos")
+	redrawWindow := user32.NewProc("RedrawWindow")
 	for _, hwnd := range windows {
-		applyRounding(hwnd, false)
-		_ = setAccent(hwnd, styleNormal, false)
+		applyTaskbarBorder(hwnd, false)
+		applyRounding(hwnd, false, false)
+		setNativeAccent(hwnd, styleNormal)
+		setWindowPos.Call(uintptr(hwnd), 0, 0, 0, 0, 0, 0x0027)
+		redrawWindow.Call(uintptr(hwnd), 0, 0, 0x505)
 	}
 	styleApplied = false
 	processStyle = styleNormal

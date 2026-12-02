@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "product": "Senja Bar",
+  "mode": "operate",
+  "platform": "windows-native",
+  "direction": "Ghost Fluent Landscape",
+  "reference": "https://github.com/xiaoyouchr/ghost-downloader-3",
+  "tokens": {
+    "color": {
+      "canvas": "#181A1E",
+      "sidebar": "#111317",
+      "hero": "#181A1E",
+      "surface": "#24272C",
+      "surfaceHover": "#2B2F35",
+      "subtle": "#2B2E34",
+      "well": "#101216",
+      "line": "#28FFFFFF",
+      "lineStrong": "#40FFFFFF",
+      "text": "#F5F7FA",
+      "textSecondary": "#D9DDE3",
+      "textMuted": "#AAB1BC",
+      "accent": "#4CC2FF",
+      "accentHover": "#6BCFFF",
+      "accentSoft": "#204CC2FF",
+      "accentOnFill": "#001926",
+      "success": "#6CCB5F",
+      "warning": "#F5B942",
+      "danger": "#FF99A4",
+      "dangerSolid": "#C42B1C"
+    },
+    "radius": {"panel": 4, "surface": 4, "hero": 3, "badge": 3},
+    "typography": {"family": "Segoe UI Variable Text, Segoe UI", "heading": 25, "control": 11, "metadata": 10},
+    "geometry": {
+      "panelWidth": 900,
+      "panelHeight": 540,
+      "navigationRailWidth": 64,
+      "contentWidth": 836,
+      "contentScale": 1,
+      "resourceRowHeight": 60,
+      "resourceListWidth": 788,
+      "resourceListHeight": 244
+    },
+    "motion": {"decorativeEnabled": false, "stateChangesImmediate": true, "resourceLoader": "static"}
+  },
+  "rules": [
+    "Keep Taskbar, RAM & CPU, and Mikrofon as the only visible destinations.",
+    "Use native 1:1 geometry for drawing, text, icons, hit targets, and focus bounds.",
+    "Use broad Windows Fluent rows with stacked metadata and a separate right-side action.",
+    "Use two-column compositions on microphone surfaces; never stretch compact controls.",
+    "Disable decorative animation and keep progress event-driven.",
+    "Center static loading state from the resource list bounds.",
+    "Keep telemetry truthful to the native backend and preserve automatic DPI scaling."
+  ]
+}

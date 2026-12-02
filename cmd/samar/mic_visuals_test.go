@@ -127,7 +127,7 @@ func TestHeadsetCharacterAndAutoPill(t *testing.T) {
 		t.Fatalf("auto pill did not apply headset-safe tuning: %+v", n.mic.config)
 	}
 	n.openMicDropdown(2)
-	if n.micSelected(2) != 1 || len(n.micOptions(2)) != 3 {
+	if n.micSelected(2) != 1 || len(n.micOptions(2)) != 5 {
 		t.Fatalf("headset character option missing: selected=%d opts=%v", n.micSelected(2), n.micOptions(2))
 	}
 	n.selectMicOption(0)

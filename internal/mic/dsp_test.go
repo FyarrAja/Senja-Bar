@@ -87,3 +87,26 @@ func TestGateDoesNotLeakLongBackgroundTail(t *testing.T) {
 		t.Fatalf("background tail still open after 160ms: %g", rms)
 	}
 }
+
+func TestVoiceEffectsCeweAndBanana(t *testing.T) {
+	for _, effect := range []string{"cewe", "banana"} {
+		p := Processor{GateDB: -60, VoiceEffect: effect}
+		var maxPeak float64
+		for block := 0; block < 12; block++ {
+			samples := make([]int16, 480)
+			for i := range samples {
+				samples[i] = int16(.15 * 32767 * math.Sin(2*math.Pi*220*float64(block*480+i)/48000))
+			}
+			peak := p.Process(samples)
+			if math.IsNaN(peak) || math.IsInf(peak, 0) {
+				t.Fatalf("%s produced invalid peak %g", effect, peak)
+			}
+			if peak > maxPeak {
+				maxPeak = peak
+			}
+		}
+		if maxPeak <= .05 || maxPeak > 1.0 {
+			t.Fatalf("%s peak out of range: %g", effect, maxPeak)
+		}
+	}
+}

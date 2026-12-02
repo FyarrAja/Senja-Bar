@@ -89,7 +89,7 @@ func (n *nativeGlassPanel) controlEnabled(i int) bool {
 	}
 	if page == pageUpdate {
 		if i == 113 {
-			return n.updatePhase == 0
+			return n.updatePhase != 2 && !n.showReadyPrompt()
 		}
 		if i == 9 {
 			return n.updatePhase != 2
@@ -288,27 +288,27 @@ func (n *nativeGlassPanel) drawDownload(ink, muted, card uint32) {
 	t := n.tokens()
 	d := n.downloadStats(time.Now())
 	amount, speed, eta := downloadCopy(d)
-	n.drawFluentCard(24, 220, 788, 250, 8, card, t.line)
-	n.text("Mengunduh update", 48, 244, 500, 27, 16, true, ink)
+	n.drawFluentCard(24, 174, 690, 236, 12, card, t.line)
+	n.text(n.tr("Mengunduh update"), 48, 198, 460, 27, 16, true, ink)
 	percent := "--"
 	if d.Percent() >= 0 {
 		percent = fmt.Sprintf("%d%%", d.Percent())
 	}
-	n.drawText(percent, 680, 238, 96, 40, 26, true, t.accentText, true)
-	n.text(amount, 48, 298, 728, 27, 15, true, ink)
+	n.drawText(percent, 594, 192, 96, 40, 26, true, t.accentText, true)
+	n.text(amount, 48, 248, 640, 27, 15, true, ink)
 	val := 0.0
 	if d.Percent() >= 0 {
 		val = n.downloadMotion.value
 	}
-	n.drawProgressWell(48, 342, 728, 7, val, t.accent)
-	n.text("Kecepatan", 48, 382, 330, 20, 11, false, muted)
-	n.text("Sisa waktu", 430, 382, 330, 20, 11, false, muted)
-	n.text(speed, 48, 408, 330, 25, 13, true, ink)
+	n.drawProgressWell(48, 290, 642, 7, val, t.accent)
+	n.text(n.tr("Kecepatan"), 48, 326, 280, 20, 11, false, muted)
+	n.text(n.tr("Sisa waktu"), 380, 326, 280, 20, 11, false, muted)
+	n.text(speed, 48, 352, 280, 25, 13, true, ink)
 	eta = strings.TrimPrefix(eta, "Sisa ")
 	if d.Total <= 0 {
 		eta = "Belum diketahui"
 	}
-	n.text(eta, 430, 408, 330, 25, 13, true, ink)
+	n.text(eta, 380, 352, 280, 25, 13, true, ink)
 }
 
 func (n *nativeGlassPanel) showReadyPrompt() bool {
@@ -316,16 +316,16 @@ func (n *nativeGlassPanel) showReadyPrompt() bool {
 }
 func (n *nativeGlassPanel) drawReady(ink, muted, card uint32) {
 	t := n.tokens()
-	n.drawFluentCard(24, 220, 788, 250, 8, card, t.line)
-	n.text("Pembaruan siap diterapkan", 48, 246, 728, 30, 17, true, ink)
-	n.text("Mulai ulang Senja untuk menggunakan versi terbaru.", 48, 292, 728, 23, 12, false, ink)
-	n.text("Windows tetap berjalan dan preferensi tidak berubah.", 48, 320, 728, 23, 12, false, muted)
+	n.drawFluentCard(24, 174, 690, 236, 12, card, t.line)
+	n.text(n.tr("Pembaruan siap diterapkan"), 48, 200, 640, 30, 17, true, ink)
+	n.text(n.tr("Mulai ulang Senja untuk menggunakan versi terbaru."), 48, 244, 640, 23, 12, false, ink)
+	n.text(n.tr("Windows tetap berjalan dan preferensi tidak berubah."), 48, 272, 640, 23, 12, false, muted)
 	saved := n.beginPress(6)
-	n.drawFluentCard(48, 400, 340, 42, 8, t.subtle, t.lineStrong)
-	n.drawText("Nanti", 48, 400, 340, 42, 12, true, ink, true)
+	n.drawFluentCard(48, 344, 310, 42, 8, t.well, t.lineStrong)
+	n.drawText(n.tr("Nanti"), 48, 344, 310, 42, 12, true, ink, true)
 	n.endPress(saved)
 	saved = n.beginPress(7)
-	n.round(430, 400, 346, 42, 8, t.accent, false)
-	n.drawText("Mulai ulang Senja", 430, 400, 346, 42, 12, true, t.accentInkOnFill, true)
+	n.drawFluentCard(380, 344, 310, 42, 8, t.accentSoft, t.lineStrong)
+	n.drawText(n.tr("Mulai ulang Senja"), 380, 344, 310, 42, 12, true, ink, true)
 	n.endPress(saved)
 }

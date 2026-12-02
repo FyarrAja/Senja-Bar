@@ -203,8 +203,19 @@ func (n *nativeGlassPanel) drawResourceSearch(ink, muted, card uint32) {
 		border = t.lineStrong
 	}
 	n.roundFloat(float32(b[0])+.5, float32(b[1])+.5, float32(b[2])-1, float32(b[3])-1, 6, border, true, 1)
+	target := 0.0
 	if focused {
-		n.roundFloat(float32(b[0]+2), float32(b[1]+b[3])-2.5, float32(b[2]-4), 2, 1, t.accent, false, 0)
+		target = 1.0
+	}
+	if n.searchFocusMotion.target != target {
+		n.move(&n.searchFocusMotion, target)
+	}
+	if v := n.searchFocusMotion.value; v > 0.01 {
+		uw := float32(b[2]-16) * float32(v)
+		ux := float32(b[0]) + (float32(b[2])-uw)/2
+		uy := float32(b[1]+b[3]) - 2.5
+		n.roundFloat(ux-2, uy-1, uw+4, 3.6, 1.8, scaleAlpha(0x22ffffff, v), false, 0)
+		n.roundFloat(ux, uy, uw, 1.6, 0.8, scaleAlpha(0x72ffffff, v), false, 0)
 	}
 	sx := int(n.projectX(float32(b[0] + 13)))
 	projection := n.projected
@@ -214,7 +225,7 @@ func (n *nativeGlassPanel) drawResourceSearch(ink, muted, card uint32) {
 	n.projected = projection
 	text, color := r.query, ink
 	if text == "" && !focused {
-		text = "Cari aplikasi…"
+		text = n.tr("Cari aplikasi…")
 		color = muted
 	}
 	// Scroll the displayed text to keep the caret visible for long queries.
