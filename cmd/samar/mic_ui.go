@@ -29,6 +29,10 @@ type nativeMic struct {
 	headsetBusy                       bool
 	headsetMsg                        string
 	headsetInstallCh                  chan error
+	vbCableReady                      bool
+	vbCableBusy                       bool
+	vbCableMsg                        string
+	vbCableInstallCh                  chan error
 }
 
 func init() {
@@ -48,6 +52,7 @@ func init() {
 	nativeControlCommands[69] = 812
 	nativeControlCommands[70] = 813
 	nativeControlCommands[71] = 814
+	nativeControlCommands[72] = 832
 	nativeControlCommands[73] = 815
 	nativeControlCommands[74] = 816
 	nativeControlCommands[75] = 817
@@ -58,7 +63,7 @@ func init() {
 }
 func (n *nativeGlassPanel) layoutMicControls() {
 	if n.mic.headsetTab {
-		for _, id := range []int{49, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 73} {
+		for _, id := range []int{49, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73} {
 			nativeControlBoxes[id] = [4]int{}
 		}
 		nativeControlBoxes[79] = [4]int{644, 90, 56, 34}
@@ -78,6 +83,11 @@ func (n *nativeGlassPanel) layoutMicControls() {
 	nativeControlBoxes[68] = [4]int{204, 370, 168, 28}
 	nativeControlBoxes[54] = [4]int{424, 234, 146, 36}
 	nativeControlBoxes[70] = [4]int{644, 282, 56, 34}
+	if !n.mic.vbCableReady {
+		nativeControlBoxes[72] = [4]int{424, 366, 272, 30}
+	} else {
+		nativeControlBoxes[72] = [4]int{}
+	}
 	for _, id := range []int{52, 53, 55, 66, 67, 69, 71, 73, 74, 75, 76, 77, 78, 79} {
 		nativeControlBoxes[id] = [4]int{}
 	}
@@ -87,6 +97,7 @@ func (n *nativeGlassPanel) loadMic() {
 	m := &n.mic
 	m.config = mic.Load()
 	m.aiAvailable = mic.DeepFilterAvailable()
+	m.vbCableReady = mic.AutoRouteAvailable()
 	m.devices = mic.Devices(true)
 	m.loaded = true
 	m.status = mic.ReadStatus()
@@ -123,7 +134,7 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 	} else if n.micPage && command >= 820 && command <= 827 {
 		n.selectMicOption(int(command - 820))
 		return true
-	} else if !n.micPage || command < 800 || command > 831 {
+	} else if !n.micPage || command < 800 || command > 832 {
 		return false
 	} else {
 		m := &n.mic
@@ -267,6 +278,27 @@ func (n *nativeGlassPanel) micAction(command uint32) bool {
 			hwnd := n.hwnd
 			go func() {
 				ch <- mic.InstallIEMCable()
+				if hwnd != 0 {
+					user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
+				}
+			}()
+		case 832:
+			if n.preview || m.vbCableBusy {
+				break
+			}
+			if mic.AutoRouteAvailable() {
+				m.vbCableReady = true
+				m.vbCableMsg = n.tr("VB-CABLE siap · rute otomatis aktif")
+				_ = mic.EnsureAutoRoute()
+				break
+			}
+			m.vbCableBusy = true
+			m.vbCableMsg = n.tr("Memasang VB-CABLE…")
+			ch := make(chan error, 1)
+			m.vbCableInstallCh = ch
+			hwnd := n.hwnd
+			go func() {
+				ch <- mic.InstallVBCable()
 				if hwnd != 0 {
 					user32.NewProc("InvalidateRect").Call(hwnd, 0, 0)
 				}
@@ -435,7 +467,23 @@ func (n *nativeGlassPanel) drawMic(ink, muted, card, group uint32) {
 	n.drawFluentSwitch(652, 290, m.monitorMotion.value)
 	n.endPress(saved)
 
-	n.text(n.tr("Rute semua aplikasi\nMemerlukan VB-CABLE."), 424, 336, 260, 36, 10, false, muted)
+	n.applyVBCableInstall()
+	if !m.vbCableReady {
+		n.text(n.tr("Rute semua aplikasi\nMemerlukan VB-CABLE."), 424, 330, 272, 34, 10, false, muted)
+		saved = n.beginPress(72)
+		n.drawFluentCard(424, 366, 272, 30, 7, t.accentSoft, 0x78ffffff)
+		btnLabel := n.tr("Pasang VB-CABLE")
+		if m.vbCableBusy {
+			btnLabel = n.tr("Memasang VB-CABLE…")
+		}
+		n.drawText(btnLabel, 424, 366, 272, 30, 11, true, ink, true)
+		n.endPress(saved)
+	} else {
+		n.text(n.tr("VB-CABLE siap · rute otomatis aktif"), 424, 336, 272, 20, 10, false, muted)
+	}
+	if m.vbCableMsg != "" && !m.vbCableBusy {
+		n.text(m.vbCableMsg, 424, 398, 272, 16, 9, false, muted)
+	}
 	n.drawMicDropdown(ink, muted)
 }
 func (n *nativeGlassPanel) drawHeadsetTab(ink, muted, card uint32) {
@@ -540,8 +588,32 @@ func (n *nativeGlassPanel) applyHeadsetInstall() bool {
 	}
 }
 
+func (n *nativeGlassPanel) applyVBCableInstall() bool {
+	m := &n.mic
+	if m.vbCableInstallCh == nil {
+		return false
+	}
+	select {
+	case err := <-m.vbCableInstallCh:
+		m.vbCableInstallCh = nil
+		m.vbCableBusy = false
+		m.vbCableReady = mic.AutoRouteAvailable()
+		m.devices = mic.Devices(true)
+		if err != nil {
+			m.vbCableMsg = err.Error()
+		} else if m.vbCableReady {
+			m.vbCableMsg = n.tr("VB-CABLE siap · rute otomatis aktif")
+		} else {
+			m.vbCableMsg = "VB-CABLE terpasang; restart Windows sekali agar aktif."
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func (n *nativeGlassPanel) pollMic() bool {
-	installChanged := n.applyHeadsetInstall()
+	installChanged := n.applyHeadsetInstall() || n.applyVBCableInstall()
 	previous := n.mic.status
 	n.mic.status = mic.ReadStatus()
 	s := n.mic.status

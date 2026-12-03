@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"samar/internal/mic"
 	"strings"
 	"syscall"
 	"time"
@@ -118,6 +119,7 @@ const (
 	ctrlLaunch  = 6
 	ctrlPrimary = 7
 	ctrlBack    = 8
+	ctrlVBCable = 9
 
 	hkeyCurrentUser = 0x80000001
 	wmApp           = 0x8000
@@ -196,17 +198,19 @@ type glassInstaller struct {
 	logoBmp    uintptr
 	logoPixels []byte
 
-	step        int
-	agree       bool
-	desktop     bool
-	startup     bool
-	launch      bool
-	installing  bool
-	failed      bool
-	progress    int
-	status      string
-	installDir  string
-	termsScroll int
+	step         int
+	agree        bool
+	desktop      bool
+	startup      bool
+	vbCable      bool
+	vbCableFound bool
+	launch       bool
+	installing   bool
+	failed       bool
+	progress     int
+	status       string
+	installDir   string
+	termsScroll  int
 
 	hoverCtrl int
 	pressCtrl int
@@ -217,9 +221,9 @@ type glassInstaller struct {
 	pageM    motionVal
 	progM    motionVal
 	scrollM  motionVal
-	hoverMs  [9]motionVal
+	hoverMs  [10]motionVal
 	timerOn  bool
-	boxes    [9][4]int
+	boxes    [10][4]int
 }
 
 var gi *glassInstaller
@@ -419,7 +423,7 @@ func (g *glassInstaller) ensureTimer() {
 func (g *glassInstaller) setStep(s int) {
 	g.step = s
 	g.hoverCtrl = -1
-	g.boxes = [9][4]int{}
+	g.boxes = [10][4]int{}
 	g.pageM.set(0, true)
 	g.pageM.set(1, false)
 	g.ensureTimer()
@@ -670,9 +674,14 @@ func (g *glassInstaller) paint() {
 		g.text(g.installDir, 50, 212+dy, panelW-200, 22, 11, false, scaleA(0xffffffff, pa), false)
 		g.drawButton(ctrlBrowse, panelW-130, 204+dy, 92, 36, "Browse...", false, true, pa)
 
-		g.drawCard(24, 268+dy, panelW-48, 92, 12, scaleA(0xeb1b1c22, pa), scaleA(0x2cffffff, pa))
-		g.drawCheck(ctrlDesktop, 38, 282+dy, 440, g.desktop, "Create Desktop shortcut", pa)
-		g.drawCheck(ctrlStartup, 38, 318+dy, 440, g.startup, "Launch Senja Bar when Windows starts", pa)
+		g.drawCard(24, 260+dy, panelW-48, 114, 12, scaleA(0xeb1b1c22, pa), scaleA(0x2cffffff, pa))
+		g.drawCheck(ctrlDesktop, 38, 270+dy, 440, g.desktop, "Create Desktop shortcut", pa)
+		g.drawCheck(ctrlStartup, 38, 302+dy, 440, g.startup, "Launch Senja Bar when Windows starts", pa)
+		vbLabel := "Install VB-CABLE virtual mic driver (Discord/FiveM)"
+		if g.vbCableFound {
+			vbLabel = "VB-CABLE virtual mic driver (already installed)"
+		}
+		g.drawCheck(ctrlVBCable, 38, 334+dy, 460, g.vbCable, vbLabel, pa)
 
 		g.drawButton(ctrlBack, panelW-226, 386, 94, 36, "Back", false, true, 1)
 		g.drawButton(ctrlPrimary, panelW-122, 386, 98, 36, "Install", true, true, 1)
@@ -756,6 +765,7 @@ func (g *glassInstaller) startInstall() {
 	dir := g.installDir
 	makeDesktop := g.desktop
 	makeStartup := g.startup
+	installVBCable := g.vbCable && !g.vbCableFound
 	go func() {
 		_ = hiddenCmd("taskkill", "/F", "/IM", "Senja-Fluent.exe").Run()
 		_ = hiddenCmd("taskkill", "/F", "/IM", "Senja.exe").Run()
@@ -779,6 +789,10 @@ func (g *glassInstaller) startInstall() {
 			}
 			selfExe, _ := os.Executable()
 			registerUninstallAndStartup(dir, selfExe, makeStartup)
+			if installVBCable {
+				postMessageW.Call(g.hwnd, wmApp+3, 0, 0)
+				_ = mic.InstallVBCable()
+			}
 		}
 		var errFlag uintptr
 		if err != nil {
@@ -902,6 +916,10 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 			if g.step == stepLocation {
 				g.startup = !g.startup
 			}
+		case ctrlVBCable:
+			if g.step == stepLocation && !g.vbCableFound {
+				g.vbCable = !g.vbCable
+			}
 		case ctrlLaunch:
 			if g.step == stepDone {
 				g.launch = !g.launch
@@ -939,6 +957,10 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		g.progM.set(float64(g.progress), false)
 		g.status = fmt.Sprintf("Copying files & AI modules... %d%%", g.progress)
 		g.ensureTimer()
+		return 0
+	case wmApp + 3:
+		g.status = "Downloading & installing VB-CABLE virtual mic driver..."
+		invalidateRect.Call(hwnd, 0, 0)
 		return 0
 	case wmApp + 2:
 		g.installing = false
@@ -985,13 +1007,16 @@ func main() {
 	gp("GdiplusStartup", uintptr(unsafe.Pointer(&gpToken)), uintptr(unsafe.Pointer(&gpInput)), 0)
 	defer gp("GdiplusShutdown", gpToken)
 
+	vbFound := mic.AutoRouteAvailable()
 	gi = &glassInstaller{
-		dpi:        96,
-		step:       stepTerms,
-		desktop:    true,
-		startup:    true,
-		launch:     true,
-		status:     "Preparing installation...",
+		dpi:          96,
+		step:         stepTerms,
+		desktop:      true,
+		startup:      true,
+		vbCable:      true,
+		vbCableFound: vbFound,
+		launch:       true,
+		status:       "Preparing installation...",
 		installDir: defaultInstallDir(),
 		hoverCtrl:  -1,
 		pressCtrl:  -1,

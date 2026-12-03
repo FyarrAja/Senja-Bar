@@ -23,7 +23,10 @@ import (
 	"unsafe"
 )
 
-const IEMBusSetupURL = "https://download.vb-audio.com/Download_CABLE/VoicemeeterSetup_v1130.zip"
+const (
+	IEMBusSetupURL  = "https://download.vb-audio.com/Download_CABLE/VoicemeeterSetup_v1130.zip"
+	VBCableSetupURL = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip"
+)
 
 type HeadsetConfig struct {
 	Enabled           bool
@@ -296,31 +299,78 @@ func waitForVirtualOutputBus(attempts int, pause time.Duration) (Device, bool) {
 	return Device{}, false
 }
 
-func extractInstallerExe(raw []byte, driverDir string) (string, error) {
+func extractInstallerExe(raw []byte, driverDir string, preferNames ...string) (string, error) {
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return "", fmt.Errorf("arsip driver virtual IEM tidak valid: %w", err)
+		return "", fmt.Errorf("arsip driver virtual tidak valid: %w", err)
 	}
+	var fallbackExe, preferredExe string
+	bestRank := len(preferNames)
 	for _, f := range zr.File {
+		if f.FileInfo().IsDir() || strings.Contains(f.Name, "..") {
+			continue
+		}
 		base := filepath.Base(f.Name)
-		if strings.EqualFold(filepath.Ext(base), ".exe") && !strings.Contains(f.Name, "..") {
-			rc, err := f.Open()
-			if err != nil {
-				return "", err
+		if base == "." || base == "" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return "", err
+		}
+		data, err := io.ReadAll(io.LimitReader(rc, 64<<20))
+		rc.Close()
+		if err != nil {
+			return "", err
+		}
+		target := filepath.Join(driverDir, base)
+		if err := os.WriteFile(target, data, 0700); err != nil {
+			return "", err
+		}
+		if strings.EqualFold(filepath.Ext(base), ".exe") {
+			if fallbackExe == "" {
+				fallbackExe = target
 			}
-			data, err := io.ReadAll(io.LimitReader(rc, 64<<20))
-			rc.Close()
-			if err != nil {
-				return "", err
+			for idx, want := range preferNames {
+				if idx < bestRank && strings.EqualFold(base, want) {
+					preferredExe = target
+					bestRank = idx
+					break
+				}
 			}
-			target := filepath.Join(driverDir, base)
-			if err := os.WriteFile(target, data, 0700); err != nil {
-				return "", err
-			}
-			return target, nil
 		}
 	}
-	return "", fmt.Errorf("installer .exe tidak ditemukan di arsip driver virtual IEM")
+	if preferredExe != "" {
+		return preferredExe, nil
+	}
+	if fallbackExe != "" {
+		return fallbackExe, nil
+	}
+	return "", fmt.Errorf("installer .exe tidak ditemukan di arsip driver virtual")
+}
+
+func downloadDriverPack(rawURL, driverDir, cachedExe, label string, minBytes int64, preferNames ...string) (string, error) {
+	if err := os.MkdirAll(driverDir, 0700); err != nil {
+		return "", err
+	}
+	exePath := filepath.Join(driverDir, cachedExe)
+	if info, err := os.Stat(exePath); err == nil && info.Size() >= minBytes {
+		return exePath, nil
+	}
+	client := &http.Client{Timeout: 90 * time.Second}
+	resp, err := client.Get(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("gagal mengunduh %s: %w", label, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("unduhan %s gagal (%s)", label, resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return "", fmt.Errorf("gagal membaca installer %s: %w", label, err)
+	}
+	return extractInstallerExe(raw, driverDir, preferNames...)
 }
 
 // InstallIEMCable downloads VB-Audio Voicemeeter and runs its official installer with UAC.
@@ -332,28 +382,9 @@ func InstallIEMCable() error {
 		return nil
 	}
 	driverDir := filepath.Join(directory(), "drivers", "iem-bus")
-	if err := os.MkdirAll(driverDir, 0700); err != nil {
+	exePath, err := downloadDriverPack(IEMBusSetupURL, driverDir, "voicemeetersetup.exe", "driver virtual IEM", 10<<20)
+	if err != nil {
 		return err
-	}
-	exePath := filepath.Join(driverDir, "voicemeetersetup.exe")
-	if info, err := os.Stat(exePath); err != nil || info.Size() < 10<<20 {
-		client := &http.Client{Timeout: 90 * time.Second}
-		resp, err := client.Get(IEMBusSetupURL)
-		if err != nil {
-			return fmt.Errorf("gagal mengunduh driver virtual IEM: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("unduhan driver virtual IEM gagal (%s)", resp.Status)
-		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-		if err != nil {
-			return fmt.Errorf("gagal membaca installer driver virtual IEM: %w", err)
-		}
-		exePath, err = extractInstallerExe(raw, driverDir)
-		if err != nil {
-			return err
-		}
 	}
 	code, err := runElevatedInstaller(exePath, "-i -h", 0)
 	if err != nil {
@@ -377,6 +408,49 @@ func InstallIEMCable() error {
 		}
 	}
 	return fmt.Errorf("driver VB-Audio Voicemeeter terpasang; restart Windows sekali agar perangkat virtual IEM aktif")
+}
+
+func waitForVBCable(attempts int, pause time.Duration) bool {
+	for i := 0; i < attempts; i++ {
+		if AutoRouteAvailable() {
+			return true
+		}
+		if i+1 < attempts {
+			time.Sleep(pause)
+		}
+	}
+	return false
+}
+
+// InstallVBCable downloads VB-Audio Virtual Cable and runs its official x64 installer with UAC.
+func InstallVBCable() error {
+	if AutoRouteAvailable() {
+		_ = EnsureAutoRoute()
+		return nil
+	}
+	driverDir := filepath.Join(directory(), "drivers", "vb-cable")
+	exePath, err := downloadDriverPack(VBCableSetupURL, driverDir, "VBCABLE_Setup_x64.exe", "driver VB-CABLE", 400<<10, "VBCABLE_Setup_x64.exe", "VBCABLE_Setup.exe")
+	if err != nil {
+		return err
+	}
+	code, err := runElevatedInstaller(exePath, "-i -h", 0)
+	if err != nil {
+		return err
+	}
+	if waitForVBCable(8, 500*time.Millisecond) {
+		_ = EnsureAutoRoute()
+		return nil
+	}
+	if code != 0 {
+		if _, err2 := runElevatedInstaller(exePath, "", 1); err2 != nil {
+			return err2
+		}
+		if waitForVBCable(8, 500*time.Millisecond) {
+			_ = EnsureAutoRoute()
+			return nil
+		}
+	}
+	return fmt.Errorf("driver VB-CABLE terpasang; restart Windows sekali agar perangkat virtual aktif")
 }
 
 func DefaultPlaybackEndpointID() (string, error) {
