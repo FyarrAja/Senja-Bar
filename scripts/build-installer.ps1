@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param(
-    [string]$Version = '1.3.14',
+    [string]$Version = '1.3.15',
     [string]$GoExe = 'go',
     [string]$OutDir = 'dist'
 )

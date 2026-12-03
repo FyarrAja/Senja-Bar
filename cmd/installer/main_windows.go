@@ -25,7 +25,7 @@ import (
 //go:embed logo.png
 var logoPNG []byte
 
-var buildVersion = "1.3.14"
+var buildVersion = "1.3.15"
 
 var (
 	user32   = syscall.NewLazyDLL("user32.dll")

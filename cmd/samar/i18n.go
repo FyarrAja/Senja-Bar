@@ -44,6 +44,7 @@ var translations = map[string]map[string]string{
 		"about_feat_3":              "•  Mic & Headset: Lite (RNNoise) / AI noise suppression & VB-CABLE audio routing.",
 		"about_feat_4":              "•  Personalization: Crystal-clear 95% custom wallpaper, Anime 4K gallery & Favorites tab.",
 		"Riwayat Pembaruan (Changelog)": "Update History (Changelog)",
+		"cl_1315":                   "Auto-install VB-CABLE in Senja-Setup.exe & 1-click Install VB-CABLE button in Microphone tab.",
 		"cl_1314":                   "New Liquid Glass UI, Icons8 icons, 60 FPS smooth scroll, Anime 4K + Favorites gallery, live About profile, multi-language & blur modal.",
 		"cl_134":                    "VB-CABLE & sidetone monitoring wait for ~50 ms prebuffer with Windows MMCSS Audio priority for stutter-free gaming.",
 		"cl_133":                    "Fixed virtual audio routing via WASAPI shared mode & 20 ms RNNoise gate to prevent keyboard clicks from triggering mic.",
@@ -326,6 +327,8 @@ func (n *nativeGlassPanel) tr(key string) string {
 		return "•  Mikrofon & Headset: Peredam bising Lite (RNNoise) / AI serta perutean VB-CABLE."
 	case "about_feat_4":
 		return "•  Personalisasi: Foto background custom 95% jernih, galeri Anime 4K, dan tab Favorit."
+	case "cl_1315":
+		return "Otomatis pasang VB-CABLE di Senja-Setup.exe & tombol 1-klik Pasang VB-CABLE di tab Mikrofon."
 	case "cl_1314":
 		return "UI Liquid Glass baru, ikon Icons8, smooth scroll 60 FPS, galeri Anime 4K + Favorit, profil About real-time, multi-bahasa, & modal blur."
 	case "cl_134":

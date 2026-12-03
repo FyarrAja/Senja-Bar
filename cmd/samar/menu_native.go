@@ -1004,6 +1004,7 @@ func (n *nativeGlassPanel) drawAboutPage(ink, muted, card, edge uint32) {
 	n.drawFluentCard(24, y, 690, 306, 12, card, edge)
 	n.text(n.tr("Riwayat Pembaruan (Changelog)"), 44, y+16, 360, 22, 13, true, ink)
 	updates := []struct{ ver, desc string }{
+		{"v1.3.15", n.tr("cl_1315")},
 		{"v1.3.14", n.tr("cl_1314")},
 		{"v1.3.4", n.tr("cl_134")},
 		{"v1.3.3", n.tr("cl_133")},
